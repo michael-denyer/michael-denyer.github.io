@@ -32,3 +32,5 @@ jobs:
         run: node scripts/check-crew.mjs
       - name: Check asset version graph
         run: node scripts/check-asset-versions.mjs
+      - name: Check Gitleaks version parity
+        run: node scripts/check-gitleaks-version.mjs
