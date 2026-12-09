@@ -68,7 +68,7 @@ export function loadCrew(onLoad) {
     const sheet = {image, ready:false, elapsed:0};
     sheets.set(name, sheet);
     image.addEventListener("load", () => { sheet.ready = true; onLoad(); });
-    image.src = new URL(`../assets/crew/${name}.webp?v=1bdbbf4855e6`, import.meta.url).href;
+    image.src = new URL(`../assets/crew/${name}.webp?v=376d515874c0`, import.meta.url).href;
   }
 }
 
