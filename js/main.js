@@ -1,8 +1,8 @@
-import * as S from "./sprites.js?v=1bdbbf4855e6";
-import * as sfx from "./audio.js?v=1bdbbf4855e6";
-import { fallback, fetchLive } from "./data.js?v=1bdbbf4855e6";
-import { loadArtwork, hasArtwork, paint, animateArtwork } from "./artwork.js?v=1bdbbf4855e6";
-import { advanceChase } from "./crew-animation.js?v=1bdbbf4855e6";
+import * as S from "./sprites.js?v=376d515874c0";
+import * as sfx from "./audio.js?v=376d515874c0";
+import { fallback, fetchLive } from "./data.js?v=376d515874c0";
+import { loadArtwork, hasArtwork, paint, animateArtwork } from "./artwork.js?v=376d515874c0";
+import { advanceChase } from "./crew-animation.js?v=376d515874c0";
 
 const W = 1920, H = 1080;
 const canvas = document.getElementById("scene");
@@ -10,7 +10,7 @@ const ctx = canvas.getContext("2d");
 const backdrop = new Image();
 let backdropReady = false;
 backdrop.addEventListener("load", () => { backdropReady = true; requestFrame(); });
-backdrop.src = new URL("../assets/engine-room.webp?v=1bdbbf4855e6", import.meta.url).href;
+backdrop.src = new URL("../assets/engine-room.webp?v=376d515874c0", import.meta.url).href;
 
 const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
 let motionPaused = motionPreference.matches;

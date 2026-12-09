@@ -1,6 +1,6 @@
 // Canvas draw functions for the Aether Works scene.
 // All sprites draw at a local origin; callers translate/scale the context.
-import { hasArtwork, paint, paintCrew } from "./artwork.js?v=1bdbbf4855e6";
+import { hasArtwork, paint, paintCrew } from "./artwork.js?v=376d515874c0";
 
 export const LINE = "#241c14";
 
