@@ -48,6 +48,10 @@ For an enlarged animation study with playback controls, open
 `/scripts/crew-preview.html` on the local server. Run
 `node scripts/check-crew.mjs` to check chase continuity, turning, and pause.
 
+`npm ci --ignore-scripts && npm run lint` runs ESLint over `js/` and `scripts/`.
+The page itself loads none of these packages. `prek run --all-files` runs
+actionlint and markdownlint.
+
 Before publishing edits, run `node scripts/version-assets.mjs`. It derives a
 release ID from the site contents and updates every local script, stylesheet,
 and image URL together. `node scripts/version-assets.mjs --check` verifies
