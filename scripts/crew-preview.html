@@ -1,36 +1,155 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>Crew animation study</title>
+<title>3D Crew Animation Study · The Aether Works</title>
 <style>
-  body { margin:20px; background:#12201c; color:#e6d0a0; font:16px system-ui; }
-  button, input { margin:0 12px 12px 0; }
-  canvas { display:block; width:1080px; height:680px; max-width:100%; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: #050912; color: #eef6ff; font: 14px ui-monospace, Menlo, monospace; display: flex; flex-direction: column; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 20px; border-bottom: 1px solid #18283e; background: #070d18; }
+  button {
+    padding: 6px 14px; color: #ffe29e; background: #0c1626;
+    border: 1px solid #e6be68; border-radius: 6px; cursor: pointer; font: inherit;
+  }
+  button[aria-pressed="true"] { border-color: #00f2ff; color: #00f2ff; box-shadow: 0 0 12px rgba(0, 242, 255, 0.25); }
+  label { display: inline-flex; align-items: center; gap: 8px; color: #a6bed4; }
+  canvas { flex: 1; display: block; width: 100%; height: 100%; }
 </style>
-<button id="play">Pause</button><button id="step">Next 100 ms</button>
-<label>Time <input id="time" type="range" min="0" max="9000" step="50" value="0"></label>
-<output id="readout">0 ms</output>
-<canvas width="1080" height="680"></canvas>
+<div class="bar">
+  <button id="play">Pause</button>
+  <button id="happy" aria-pressed="false">Pet / Happy</button>
+  <button id="startle" aria-pressed="false">Whistle Startle</button>
+  <label>Turntable <input id="orbit" type="range" min="-3.14" max="3.14" step="0.02" value="0.0"></label>
+  <label>Kitten View <button id="focus-kitten" aria-pressed="false">Close-Up Run</button></label>
+</div>
+<canvas id="study"></canvas>
 <script type="module">
-import {crew, loadCrew, animateCrew, drawCrew} from '../js/crew-animation.js?v=376d515874c0';
-const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
-const time = document.querySelector('#time'), readout = document.querySelector('#readout');
-let t = 0, last = 0, playing = true;
-function draw() {
-  animateCrew(t, {});
-  ctx.fillStyle = '#12201c'; ctx.fillRect(0,0,1080,680);
-  Object.keys(crew).forEach((name,i) => {
-    const x = i % 3 * 360, y = Math.floor(i / 3) * 340;
-    ctx.fillStyle = '#1b2c25'; ctx.fillRect(x+5,y+5,350,330);
-    ctx.fillStyle = '#e6d0a0'; ctx.font = '18px system-ui'; ctx.fillText(name,x+20,y+30);
-    ctx.strokeStyle = '#426050'; ctx.beginPath(); ctx.moveTo(x+12,y+307); ctx.lineTo(x+348,y+307); ctx.stroke();
-    ctx.save(); ctx.translate(x+170,y+307); ctx.scale(2,2); drawCrew(ctx,name); ctx.restore();
-  });
-  time.value = t % 9000; readout.textContent = `${Math.round(t)} ms`;
+import * as THREE from '../vendor/three-bundle.js?v=fd92261926eb';
+import { createWorkshopEnvMap } from '../js/workshop.js?v=fd92261926eb';
+import { buildCrew3D } from '../js/crew3d.js?v=fd92261926eb';
+
+const canvas = document.getElementById('study');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x060c18);
+scene.environment = createWorkshopEnvMap(renderer);
+
+const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.1, 40);
+camera.position.set(0, 1.9, 8.2);
+camera.lookAt(0, 0.85, 0);
+
+scene.add(new THREE.HemisphereLight(0x9ce8ff, 0x0b1220, 1.15));
+const key = new THREE.DirectionalLight(0xffffff, 1.9);
+key.position.set(4, 8, 7);
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x10f5a8, 0.85);
+rim.position.set(-5, 4, -5);
+scene.add(rim);
+
+const stage = new THREE.Group();
+scene.add(stage);
+
+const dummyWorkshop = {
+  mats: {
+    gold: new THREE.MeshStandardMaterial({ color: 0xe6be68, metalness: 0.94, roughness: 0.2 }),
+    goldDark: new THREE.MeshStandardMaterial({ color: 0xa67e36, metalness: 0.9, roughness: 0.3 }),
+    obsidian: new THREE.MeshStandardMaterial({ color: 0x121926, metalness: 0.84, roughness: 0.34 }),
+    obsidianDark: new THREE.MeshStandardMaterial({ color: 0x0b1019, metalness: 0.78, roughness: 0.4 }),
+    slateTrim: new THREE.MeshStandardMaterial({ color: 0x1e2c40, metalness: 0.86, roughness: 0.3 }),
+    cyanGlow: new THREE.MeshStandardMaterial({ color: 0x00f2ff, emissive: 0x00f2ff, emissiveIntensity: 1.3 }),
+    emeraldGlow: new THREE.MeshStandardMaterial({ color: 0x10f5a8, emissive: 0x10f5a8, emissiveIntensity: 1.2 }),
+  },
+  airship: { pilotMount: new THREE.Group() },
+};
+
+const crew = buildCrew3D(stage, dummyWorkshop);
+stage.add(dummyWorkshop.airship.pilotMount);
+
+const baseAngles = [0.22, 0.15, 0.0, -0.15, -0.12, -0.45];
+const lineup = [
+  crew.stoker.root,
+  crew.operator.root,
+  crew.kitten.root,
+  crew.engineer.root,
+  crew.sleeper.root,
+  dummyWorkshop.airship.pilotMount,
+];
+lineup.forEach((root, idx) => {
+  const x = (idx - 2.5) * 1.5;
+  root.position.set(x, 0.22, 0);
+  root.rotation.set(0, baseAngles[idx], 0);
+  const plinth = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.56, 0.62, 0.22, 28),
+    dummyWorkshop.mats.obsidian
+  );
+  plinth.position.set(x, 0.11, 0);
+  stage.add(plinth);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.56, 0.014, 8, 28),
+    dummyWorkshop.mats.gold
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(x, 0.22, 0);
+  stage.add(ring);
+});
+// Pilot faces cleanly forward on the showcase turntable
+crew.pilot.root.rotation.y = 0.0;
+
+function resize() {
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(1, Math.round(rect.width));
+  const h = Math.max(1, Math.round(rect.height));
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+  renderer.setSize(w, h, false);
 }
-loadCrew(draw);
-document.querySelector('#play').onclick = event => { playing = !playing; event.target.textContent = playing ? 'Pause' : 'Play'; };
-document.querySelector('#step').onclick = () => { playing = false; document.querySelector('#play').textContent = 'Play'; t += 100; draw(); };
-time.oninput = () => { playing = false; document.querySelector('#play').textContent = 'Play'; t = Number(time.value); draw(); };
-function tick(now) { if (playing) { t += Math.min(50,now-last); draw(); } last = now; requestAnimationFrame(tick); }
+window.addEventListener('resize', resize);
+resize();
+
+let playing = true;
+let happy = false;
+let startle = false;
+let focusKitten = false;
+let t = 0;
+let dist = 0;
+let last = performance.now();
+
+document.getElementById('play').onclick = (e) => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play'; };
+document.getElementById('happy').onclick = (e) => { happy = !happy; e.target.setAttribute('aria-pressed', String(happy)); };
+document.getElementById('startle').onclick = (e) => { startle = !startle; e.target.setAttribute('aria-pressed', String(startle)); };
+document.getElementById('focus-kitten').onclick = (e) => {
+  focusKitten = !focusKitten;
+  e.target.setAttribute('aria-pressed', String(focusKitten));
+};
+const orbit = document.getElementById('orbit');
+
+function tick(now) {
+  const dt = playing ? Math.min(0.05, (now - last) / 1000) : 0;
+  last = now;
+  t += dt;
+  dist += dt * (happy ? 195 : 105);
+
+  const yawOff = Number(orbit.value);
+  lineup.forEach((r, idx) => { r.rotation.y = baseAngles[idx] + yawOff; });
+
+  const kx = (2 - 2.5) * 1.5;
+  const targetCam = focusKitten ? new THREE.Vector3(kx, 0.92, 2.35) : new THREE.Vector3(0, 1.85, 8.1);
+  const targetLook = focusKitten ? new THREE.Vector3(kx, 0.62, 0) : new THREE.Vector3(0, 0.8, 0);
+  camera.position.lerp(targetCam, 0.1);
+  camera.lookAt(targetLook);
+
+  crew.stoker.update(t, dt, { woof: happy, startle, lookX: 0, lookY: 0 }, {});
+  crew.operator.update(t, dt, { happy, startle, telegraphBoost: happy, lookX: 0, lookY: 0 }, {});
+  crew.kitten.update(t, dt, { xWorld: kx, dir: 1, distance: dist, velocity: happy ? 195 : 105, happy, zoomie: happy, startle });
+  crew.engineer.update(t, dt, { happy, startle, lookX: 0, lookY: 0 });
+  crew.sleeper.update(t, dt, { happy, startle });
+  crew.pilot.update(t, dt, { happy, startle, lookX: 0, lookY: 0 });
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
 requestAnimationFrame(tick);
 </script>
