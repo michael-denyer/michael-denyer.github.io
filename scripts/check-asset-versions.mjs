@@ -41,6 +41,7 @@ try {
     'js/main.js',
     'js/audio.js',
     'js/workshop.js',
+    'js/workshop-details.js',
     'js/crew3d.js',
     'js/effects3d.js',
     'js/shaders.js',

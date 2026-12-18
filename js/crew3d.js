@@ -1,6 +1,6 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=3e2882ca91e2";
-import { createFurTexture } from "./textures.js?v=3e2882ca91e2";
-import { blinkFactor, damp, morsePress } from "./crew-animation.js?v=3e2882ca91e2";
+import * as THREE from "../vendor/three-bundle.min.js?v=03af6521d724";
+import { createFurTexture } from "./textures.js?v=03af6521d724";
+import { blinkFactor, damp, morsePress } from "./crew-animation.js?v=03af6521d724";
 
 function tagInteractive(root, info) {
   root.traverse((obj) => {
@@ -8,92 +8,150 @@ function tagInteractive(root, info) {
   });
 }
 
-function makeFurMaterial(style, roughness = 0.68) {
-  return new THREE.MeshStandardMaterial({
-    map: createFurTexture(style),
+function makeFurMaterial(style, roughness = 0.72) {
+  const fur = createFurTexture(style);
+  return new THREE.MeshPhysicalMaterial({
+    map: fur.map,
+    bumpMap: fur.bumpMap,
+    bumpScale: 0.022,
     roughness,
-    metalness: 0.05,
+    metalness: 0.02,
+    sheen: 0.72,
+    sheenRoughness: 0.62,
+    sheenColor: new THREE.Color(fur.sheenHex),
   });
 }
 
-// Expressive stylized eye: visible luminous iris, crisp vertical/round pupil,
-// dual specular catchlights, and correctly oriented upper/lower eyelids.
+// Add 3 sculpted rounded toe digits + subtle toe crease shadows to any paw mesh
+function addPawToes(parent, pawMat, radius, px, py, pz) {
+  const toeGeo = new THREE.SphereGeometry(radius * 0.44, 8, 6);
+  for (let i = -1; i <= 1; i++) {
+    const toe = new THREE.Mesh(toeGeo, pawMat);
+    toe.scale.set(0.85, 0.74, 1.28);
+    toe.position.set(
+      px + i * radius * 0.56,
+      py - radius * 0.14,
+      pz + radius * (i === 0 ? 1.05 : 0.88)
+    );
+    parent.add(toe);
+  }
+}
+
+// Expressive stylized eye: dark lash/eyeliner rim, deep iris limbal ring, crisp vertical/round pupil,
+// glossy convex cornea lens, dual specular catchlights, and correctly oriented upper/lower eyelids.
 function makeEye(irisHex, scale = 1, verticalPupil = true) {
   const group = new THREE.Group();
   const r = 0.074 * scale;
 
   const sclera = new THREE.Mesh(
     new THREE.SphereGeometry(r, 18, 14),
-    new THREE.MeshStandardMaterial({ color: 0xf6f9ff, roughness: 0.14, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({ color: 0xf6f9ff, roughness: 0.12, metalness: 0.04 })
   );
   group.add(sclera);
 
+  // Soft outer iris limbal ring giving subtle depth around the glowing colored iris (no heavy side rings)
+  const limbal = new THREE.Mesh(
+    new THREE.SphereGeometry(r * 0.8, 16, 12),
+    new THREE.MeshStandardMaterial({ color: 0x162436, roughness: 0.14 })
+  );
+  limbal.scale.set(0.96, 0.99, 0.36);
+  limbal.position.z = r * 0.71;
+  group.add(limbal);
+
   // Iris sits proudly on the front corneal dome (z front = 1.05 * r > sclera 1.0 * r!)
   const iris = new THREE.Mesh(
-    new THREE.SphereGeometry(r * 0.78, 16, 12),
+    new THREE.SphereGeometry(r * 0.76, 16, 12),
     new THREE.MeshStandardMaterial({
       color: irisHex,
       emissive: irisHex,
-      emissiveIntensity: 0.72,
-      roughness: 0.1,
-      metalness: 0.08,
+      emissiveIntensity: 0.68,
+      roughness: 0.08,
+      metalness: 0.06,
     })
   );
   iris.scale.set(0.95, 0.98, 0.42);
-  iris.position.z = r * 0.72;
+  iris.position.z = r * 0.73;
   group.add(iris);
 
   const pupil = new THREE.Mesh(
-    new THREE.SphereGeometry(r * 0.46, 14, 12),
-    new THREE.MeshStandardMaterial({ color: 0x04070d, roughness: 0.05 })
+    new THREE.SphereGeometry(r * 0.45, 14, 12),
+    new THREE.MeshStandardMaterial({ color: 0x04070d, roughness: 0.04 })
   );
-  pupil.scale.set(verticalPupil ? 0.56 : 0.85, 0.92, 0.25);
-  pupil.position.z = r * 0.96;
+  pupil.scale.set(verticalPupil ? 0.54 : 0.84, 0.92, 0.25);
+  pupil.position.z = r * 0.97;
   group.add(pupil);
+
+  // Glossy wet corneal dome over the eye
+  const cornea = new THREE.Mesh(
+    new THREE.SphereGeometry(r * 1.05, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.03,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    })
+  );
+  cornea.rotation.x = Math.PI / 2;
+  group.add(cornea);
 
   // Dual Pixar-style specular catchlights for unmistakable life & charm
   const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const glintBig = new THREE.Mesh(new THREE.SphereGeometry(r * 0.19, 8, 8), glintMat);
-  glintBig.position.set(r * 0.25, r * 0.27, r * 1.07);
+  glintBig.position.set(r * 0.25, r * 0.27, r * 1.08);
   group.add(glintBig);
   const glintSmall = new THREE.Mesh(new THREE.SphereGeometry(r * 0.09, 6, 6), glintMat);
-  glintSmall.position.set(-r * 0.2, -r * 0.18, r * 1.05);
+  glintSmall.position.set(-r * 0.2, -r * 0.18, r * 1.06);
   group.add(glintSmall);
 
-  // Upper & lower eyelids outside the corneal dome (r * 1.14)
-  const lidMat = new THREE.MeshStandardMaterial({ color: 0x202736, roughness: 0.7 });
+  // Upper & lower matte fur eyelids outside the corneal dome (r * 1.14) with curved sleeping-lash crease
+  const lidMat = new THREE.MeshStandardMaterial({ color: 0x202736, roughness: 0.88, metalness: 0.0 });
   const upperLid = new THREE.Mesh(
-    new THREE.SphereGeometry(r * 1.14, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
+    new THREE.SphereGeometry(r * 1.14, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
     lidMat
   );
+  // Subtle dark curved eyelash seam along the front lower lid edge so closed sleeping eyes read clearly
+  const lashRim = new THREE.Mesh(
+    new THREE.TorusGeometry(r * 1.13, r * 0.048, 6, 18, Math.PI),
+    new THREE.MeshStandardMaterial({ color: 0x090d14, roughness: 0.65 })
+  );
+  lashRim.rotation.x = Math.PI / 2;
+  lashRim.position.y = -r * 0.21;
+  upperLid.add(lashRim);
   upperLid.rotation.x = -Math.PI * 0.56; // tucked completely behind eye when open
   group.add(upperLid);
 
   const lowerLid = new THREE.Mesh(
-    new THREE.SphereGeometry(r * 1.13, 14, 10, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
+    new THREE.SphereGeometry(r * 1.13, 14, 10, 0, Math.PI * 2, Math.PI * 0.46, Math.PI * 0.54),
     lidMat
   );
   lowerLid.rotation.x = Math.PI * 0.56; // tucked completely behind/below eye when open
   group.add(lowerLid);
 
-  return { group, upperLid, lowerLid, lidMat };
+  return { group, upperLid, lowerLid, lidMat, glints: [glintBig, glintSmall, cornea] };
 }
 
 function setEyeState(eyes, blink, happy, startle, sleepy = 0) {
   for (const eye of eyes) {
-    const closeAmt = Math.max(blink, sleepy * 0.9);
+    const closeAmt = Math.min(1, Math.max(blink, sleepy));
+    const showShine = startle || (!happy && closeAmt < 0.72);
+    if (eye.glints) {
+      for (const g of eye.glints) g.visible = showShine;
+    }
     if (happy) {
       // Adorable joyful squint (lower cheek pushes up, upper lid curves softly)
-      eye.upperLid.rotation.x = -0.35;
-      eye.lowerLid.rotation.x = 0.24;
+      eye.upperLid.rotation.x = -0.32;
+      eye.lowerLid.rotation.x = 0.22;
     } else if (startle) {
       // Wide-eyed alert
       eye.upperLid.rotation.x = -Math.PI * 0.62;
       eye.lowerLid.rotation.x = Math.PI * 0.62;
     } else {
-      // Wide open at closeAmt=0; closes cleanly as closeAmt->1
-      eye.upperLid.rotation.x = -Math.PI * 0.56 + closeAmt * 1.85;
-      eye.lowerLid.rotation.x = Math.PI * 0.56 - closeAmt * 1.05;
+      // Wide open at closeAmt=0; seals completely shut with zero iris or glint peek at closeAmt=1
+      eye.upperLid.rotation.x = -Math.PI * 0.56 + closeAmt * (Math.PI * 0.56 + 0.18);
+      eye.lowerLid.rotation.x = Math.PI * 0.56 - closeAmt * (Math.PI * 0.56 + 0.14);
     }
   }
 }
@@ -146,11 +204,12 @@ function buildLimb(furMat, pawMat, upperLen, lowerLen, radius) {
   lower.castShadow = true;
   knee.add(lower);
 
-  const paw = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.12, 12, 10), pawMat ?? furMat);
-  paw.scale.set(1.04, 0.72, 1.32);
+  const paw = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.08, 12, 10), pawMat ?? furMat);
+  paw.scale.set(1.04, 0.72, 1.22);
   paw.position.set(0, -lowerLen - radius * 0.2, radius * 0.34);
   paw.castShadow = true;
   knee.add(paw);
+  addPawToes(knee, pawMat ?? furMat, radius * 0.96, 0, -lowerLen - radius * 0.2, radius * 0.34);
 
   hip.add(knee);
   return { hip, knee, paw };
@@ -185,11 +244,12 @@ function buildFelineHindLeg(furMat, pawMat, scale = 1) {
   meta.castShadow = true;
   hock.add(meta);
 
-  const paw = new THREE.Mesh(new THREE.SphereGeometry(r * 0.88, 10, 8), pawMat);
-  paw.scale.set(0.95, 0.64, 1.38);
+  const paw = new THREE.Mesh(new THREE.SphereGeometry(r * 0.85, 10, 8), pawMat);
+  paw.scale.set(0.95, 0.64, 1.25);
   paw.position.set(0, -metaLen, r * 0.4);
   paw.castShadow = true;
   hock.add(paw);
+  addPawToes(hock, pawMat, r * 0.78, 0, -metaLen, r * 0.4);
 
   stifle.add(hock);
   hip.add(stifle);
@@ -217,11 +277,12 @@ function buildFelineForeLeg(furMat, pawMat, scale = 1) {
 
   const wrist = new THREE.Group();
   wrist.position.y = -lowerLen;
-  const paw = new THREE.Mesh(new THREE.SphereGeometry(r * 0.96, 10, 8), pawMat);
-  paw.scale.set(0.96, 0.65, 1.36);
+  const paw = new THREE.Mesh(new THREE.SphereGeometry(r * 0.92, 10, 8), pawMat);
+  paw.scale.set(0.96, 0.65, 1.24);
   paw.position.set(0, -r * 0.25, r * 0.42);
   paw.castShadow = true;
   wrist.add(paw);
+  addPawToes(wrist, pawMat, r * 0.84, 0, -r * 0.25, r * 0.42);
 
   elbow.add(wrist);
   shoulder.add(elbow);
@@ -236,23 +297,55 @@ function buildCatHead(furMat, muzzleMat, innerEarMat, irisHex, lidHex, scale = 1
   skull.castShadow = true;
   head.add(skull);
 
+  // Fluffy sculpted cheek ruff fur tufts fanning naturally from both sides of the face
   for (const side of [-1, 1]) {
-    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.112 * scale, 14, 12), muzzleMat);
-    cheek.position.set(side * 0.082 * scale, -0.065 * scale, 0.19 * scale);
-    cheek.scale.set(1.12, 0.86, 0.88);
+    for (let t = 0; t < 2; t++) {
+      const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.052 * scale, 0.13 * scale, 7), t === 0 ? furMat : muzzleMat);
+      tuft.position.set(side * (0.245 - t * 0.015) * scale, (-0.045 - t * 0.048) * scale, (0.04 + t * 0.02) * scale);
+      tuft.rotation.z = -side * (1.28 + t * 0.24);
+      tuft.rotation.y = -side * 0.25;
+      head.add(tuft);
+    }
+  }
+
+  // Sculpted nasal bridge tapering between eyes down into muzzle pads
+  const bridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.048 * scale, 0.08 * scale, 6, 10), furMat);
+  bridge.position.set(0, 0.015 * scale, 0.205 * scale);
+  bridge.rotation.x = 0.28;
+  head.add(bridge);
+
+  const freckleMat = new THREE.MeshStandardMaterial({ color: 0x8a787e, roughness: 0.65 });
+  for (const side of [-1, 1]) {
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.108 * scale, 14, 12), muzzleMat);
+    cheek.position.set(side * 0.08 * scale, -0.065 * scale, 0.192 * scale);
+    cheek.scale.set(1.12, 0.86, 0.92);
     head.add(cheek);
+
+    // Subtle flush whisker-pad dimple freckles seated tightly on cheek curvature
+    for (const [fx, fy, fz] of [[0.088, -0.058, 0.278], [0.112, -0.072, 0.268], [0.082, -0.08, 0.276]]) {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0052 * scale, 5, 5), freckleMat);
+      dot.position.set(side * fx * scale, fy * scale, fz * scale);
+      head.add(dot);
+    }
   }
   const chin = new THREE.Mesh(new THREE.SphereGeometry(0.072 * scale, 12, 10), muzzleMat);
-  chin.position.set(0, -0.115 * scale, 0.18 * scale);
+  chin.position.set(0, -0.115 * scale, 0.184 * scale);
   head.add(chin);
 
-  const nose = new THREE.Mesh(
-    new THREE.SphereGeometry(0.036 * scale, 10, 8),
-    new THREE.MeshStandardMaterial({ color: 0xe88ca5, roughness: 0.32 })
-  );
-  nose.scale.set(1.22, 0.78, 0.85);
-  nose.position.set(0, -0.028 * scale, 0.26 * scale);
+  // Glossy wet heart-shaped cat nose + philtrum & curved smile accent
+  const noseMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe88ca5,
+    roughness: 0.16,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.1,
+  });
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.036 * scale, 12, 10), noseMat);
+  nose.scale.set(1.24, 0.78, 0.86);
+  nose.position.set(0, -0.028 * scale, 0.264 * scale);
   head.add(nose);
+  const philtrum = new THREE.Mesh(new THREE.CylinderGeometry(0.005 * scale, 0.005 * scale, 0.04 * scale, 5), freckleMat);
+  philtrum.position.set(0, -0.064 * scale, 0.272 * scale);
+  head.add(philtrum);
 
   const eyes = [];
   for (const side of [-1, 1]) {
@@ -270,30 +363,47 @@ function buildCatHead(furMat, muzzleMat, innerEarMat, irisHex, lidHex, scale = 1
     earPivot.position.set(side * 0.15 * scale, 0.185 * scale, 0.01 * scale);
     earPivot.rotation.z = -side * 0.24;
 
-    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.092 * scale, 0.22 * scale, 10), furMat);
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.095 * scale, 0.225 * scale, 10), furMat);
     outer.scale.set(1.0, 1.0, 0.56);
     outer.position.y = 0.092 * scale;
     outer.castShadow = true;
     earPivot.add(outer);
 
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.055 * scale, 0.15 * scale, 8), innerEarMat);
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.056 * scale, 0.15 * scale, 8), innerEarMat);
     inner.scale.set(1.0, 1.0, 0.4);
-    inner.position.set(0, 0.082 * scale, 0.025 * scale);
+    inner.position.set(0, 0.082 * scale, 0.026 * scale);
     earPivot.add(inner);
+
+    // Fuzzy cream inner-ear hair tuft + dainty lynx ear-tip tuft
+    const earTuft = new THREE.Mesh(new THREE.ConeGeometry(0.028 * scale, 0.075 * scale, 6), muzzleMat);
+    earTuft.position.set(-side * 0.02 * scale, 0.055 * scale, 0.036 * scale);
+    earTuft.rotation.z = -side * 0.55;
+    earPivot.add(earTuft);
+
+    const tipTuft = new THREE.Mesh(new THREE.ConeGeometry(0.015 * scale, 0.05 * scale, 5), furMat);
+    tipTuft.position.set(0, 0.215 * scale, 0);
+    earPivot.add(tipTuft);
 
     head.add(earPivot);
     ears.push(earPivot);
   }
 
-  const whiskerMat = new THREE.MeshBasicMaterial({ color: 0xdbeeff, transparent: true, opacity: 0.65 });
+  // Gently arched curved 3D whiskers + delicate eyebrow vibrissae
+  const whiskerMat = new THREE.MeshBasicMaterial({ color: 0xe6f4ff, transparent: true, opacity: 0.72 });
   for (const side of [-1, 1]) {
     for (let w = -1; w <= 1; w++) {
-      const whisker = new THREE.Mesh(new THREE.CylinderGeometry(0.003 * scale, 0.001 * scale, 0.21 * scale, 4), whiskerMat);
-      whisker.rotation.z = Math.PI / 2 + side * (0.14 * w);
-      whisker.rotation.y = -side * 0.25;
-      whisker.position.set(side * 0.185 * scale, (-0.055 + w * 0.022) * scale, 0.205 * scale);
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.095 * scale, (-0.055 + w * 0.018) * scale, 0.255 * scale),
+        new THREE.Vector3(side * 0.205 * scale, (-0.052 + w * 0.032) * scale, 0.228 * scale),
+        new THREE.Vector3(side * 0.305 * scale, (-0.072 + w * 0.044) * scale, 0.175 * scale),
+      ]);
+      const whisker = new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.0032 * scale, 4, false), whiskerMat);
       head.add(whisker);
     }
+    const browWhisker = new THREE.Mesh(new THREE.CylinderGeometry(0.0022 * scale, 0.001 * scale, 0.11 * scale, 4), whiskerMat);
+    browWhisker.position.set(side * 0.115 * scale, 0.145 * scale, 0.215 * scale);
+    browWhisker.rotation.set(-0.35, 0, -side * 0.42);
+    head.add(browWhisker);
   }
 
   return { head, eyes, ears };
@@ -308,9 +418,26 @@ function buildGoggles(goldMat, lensMat, scale = 1) {
   strap.rotation.x = Math.PI / 2;
   g.add(strap);
 
+  const glassDomeMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd8f8ff,
+    roughness: 0.04,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
+
   for (const side of [-1, 1]) {
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.07 * scale, 0.017 * scale, 10, 20), goldMat);
-    rim.position.set(side * 0.094 * scale, 0, 0.228 * scale);
+    // Deep cylindrical brass goggle cup + bezel rim + convex optical lens cover + side leather strap buckle
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.074 * scale, 0.078 * scale, 0.045 * scale, 16, 1, true), goldMat);
+    cup.rotation.x = Math.PI / 2;
+    cup.rotation.z = -side * 0.18;
+    cup.position.set(side * 0.094 * scale, 0, 0.214 * scale);
+    g.add(cup);
+
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.072 * scale, 0.017 * scale, 10, 20), goldMat);
+    rim.position.set(side * 0.094 * scale, 0, 0.232 * scale);
     rim.rotation.y = side * 0.18;
     g.add(rim);
 
@@ -318,10 +445,27 @@ function buildGoggles(goldMat, lensMat, scale = 1) {
     lens.position.set(side * 0.094 * scale, 0, 0.234 * scale);
     lens.rotation.y = side * 0.18;
     g.add(lens);
+
+    const glassDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.062 * scale, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.45),
+      glassDomeMat
+    );
+    glassDome.scale.set(1, 1, 0.55);
+    glassDome.rotation.x = Math.PI / 2;
+    glassDome.rotation.z = -side * 0.18;
+    glassDome.position.set(side * 0.094 * scale, 0, 0.232 * scale);
+    g.add(glassDome);
+
+    const sideBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.02 * scale, 0.042 * scale, 0.042 * scale), goldMat);
+    sideBuckle.position.set(side * 0.242 * scale, 0, 0.06 * scale);
+    g.add(sideBuckle);
   }
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.064 * scale, 0.022 * scale, 0.022 * scale), goldMat);
   bridge.position.set(0, 0, 0.242 * scale);
   g.add(bridge);
+  const bridgePin = new THREE.Mesh(new THREE.SphereGeometry(0.014 * scale, 6, 6), goldMat);
+  bridgePin.position.set(0, 0, 0.255 * scale);
+  g.add(bridgePin);
   return g;
 }
 
@@ -401,6 +545,38 @@ function createStoker(mats) {
   buckle.position.set(0, 0.25, 0.31);
   spine.add(buckle);
 
+  // Apron chest pocket + folded crimson shop rag + shoulder strap brass rings
+  const apronPocket = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.12, 0.03), mats.obsidianDark);
+  apronPocket.position.set(0.12, 0.37, 0.285);
+  apronPocket.rotation.y = 0.38;
+  spine.add(apronPocket);
+  const shopRag = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.08, 0.024),
+    new THREE.MeshStandardMaterial({ color: 0xc93b4b, roughness: 0.72 })
+  );
+  shopRag.position.set(0.14, 0.43, 0.292);
+  shopRag.rotation.set(0.15, 0.38, -0.25);
+  spine.add(shopRag);
+  for (const sx of [-0.12, 0.12]) {
+    const strapRing = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.007, 6, 10), mats.gold);
+    strapRing.position.set(sx, 0.49, 0.255);
+    spine.add(strapRing);
+    // Leather apron shoulder straps climbing cleanly over the bulldog's broad chest
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.22, 0.02), mats.obsidianDark);
+    strap.position.set(sx * 1.15, 0.58, 0.21);
+    strap.rotation.set(-0.32, 0, sx > 0 ? -0.18 : 0.18);
+    spine.add(strap);
+  }
+  // Brass-studded leather bulldog collar & round gold workshop ID tag
+  const dogCollar = new THREE.Mesh(new THREE.TorusGeometry(0.245, 0.026, 8, 22), mats.obsidianDark);
+  dogCollar.rotation.x = Math.PI / 2;
+  dogCollar.position.set(0, 0.61, 0.06);
+  spine.add(dogCollar);
+  const dogTag = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.012, 12), mats.gold);
+  dogTag.rotation.x = Math.PI / 2;
+  dogTag.position.set(0, 0.56, 0.305);
+  spine.add(dogTag);
+
   const tailPivot = new THREE.Group();
   tailPivot.position.set(0, 0.14, -0.28);
   const tailMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.1, 6, 8), furMat);
@@ -429,10 +605,37 @@ function createStoker(mats) {
   snout.scale.set(1.25, 0.78, 0.85);
   headPivot.add(snout);
 
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), darkNoseMat);
-  nose.scale.set(1.3, 0.82, 0.9);
-  nose.position.set(0, 0.01, 0.31);
+  // Iconic English Bulldog wrinkled nose-rope roll & wet glossy nose with nostrils
+  const noseRope = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.14, 6, 10), furMat);
+  noseRope.rotation.z = Math.PI / 2;
+  noseRope.position.set(0, 0.052, 0.275);
+  headPivot.add(noseRope);
+  const browCrease = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.09, 5, 8), furMat);
+  browCrease.rotation.z = Math.PI / 2;
+  browCrease.position.set(0, 0.115, 0.255);
+  headPivot.add(browCrease);
+
+  const wetNoseMat = new THREE.MeshPhysicalMaterial({
+    color: 0x11151e,
+    roughness: 0.14,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+  });
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 10), wetNoseMat);
+  nose.scale.set(1.32, 0.82, 0.9);
+  nose.position.set(0, 0.008, 0.315);
   headPivot.add(nose);
+  for (const side of [-1, 1]) {
+    const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), darkNoseMat);
+    nostril.position.set(side * 0.028, 0.012, 0.355);
+    headPivot.add(nostril);
+    // Subtle bulldog muzzle whisker spots
+    for (const [fx, fy] of [[0.11, -0.045], [0.14, -0.068]]) {
+      const spot = new THREE.Mesh(new THREE.SphereGeometry(0.01, 5, 5), darkNoseMat);
+      spot.position.set(side * fx, fy, 0.295);
+      headPivot.add(spot);
+    }
+  }
 
   const jawPivot = new THREE.Group();
   jawPivot.position.set(0, -0.11, 0.14);
@@ -520,6 +723,16 @@ function createStoker(mats) {
   const blade = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.035, 0.34), mats.slateTrim);
   blade.position.set(0, -0.01, 0.54);
   shovelGroup.add(blade);
+  // Brass socket ferrule, center reinforcement spine & raised scoop side rims
+  const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.032, 0.14, 10), mats.goldDark);
+  ferrule.rotation.x = Math.PI / 2;
+  ferrule.position.set(0, 0, 0.36);
+  shovelGroup.add(ferrule);
+  for (const sx of [-0.145, 0.145]) {
+    const sideRim = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.068, 0.34), mats.slateTrim);
+    sideRim.position.set(sx, 0.012, 0.54);
+    shovelGroup.add(sideRim);
+  }
   const bladeRim = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.045, 0.045), mats.gold);
   bladeRim.position.set(0, -0.01, 0.7);
   shovelGroup.add(bladeRim);
@@ -704,6 +917,16 @@ function createOperator(mats) {
   watchChain.position.set(0.06, 0.26, 0.235);
   watchChain.rotation.z = Math.PI;
   torso.add(watchChain);
+  // Pocket-watch fob disc + triple brass waistcoat buttons
+  const fob = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.012, 10), mats.gold);
+  fob.rotation.x = Math.PI / 2;
+  fob.position.set(0.14, 0.24, 0.22);
+  torso.add(fob);
+  for (const by of [0.22, 0.31, 0.4]) {
+    const btn = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), mats.gold);
+    btn.position.set(0, by, 0.235 - (by - 0.22) * 0.16);
+    torso.add(btn);
+  }
 
   const headRig = buildCatHead(furMat, creamMat, innerEarMat, 0x10f5c8, 0x5c6678, 0.94);
   headRig.head.position.set(0, 0.72, 0.04);
@@ -859,6 +1082,15 @@ function createKitten(mats) {
   bandana.scale.set(1.1, 1.0, 0.35);
   bandana.position.set(0, -0.075, 0.09);
   neckPivot.add(bandana);
+
+  // Gleaming golden collar bell charm nestled beneath the crimson neckerchief
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), mats.gold);
+  bell.position.set(0, -0.025, 0.125);
+  neckPivot.add(bell);
+  const bellBand = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.005, 5, 10), mats.goldDark);
+  bellBand.rotation.x = Math.PI / 2;
+  bellBand.position.set(0, -0.025, 0.125);
+  neckPivot.add(bellBand);
 
   // Two trailing silk scarf tails fluttering cleanly ABOVE the shoulders (-Z)
   const scarfTailPivot = new THREE.Group();
@@ -1086,6 +1318,17 @@ function createEngineer(mats) {
   const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.11, 0.07), mats.goldDark);
   pouch.position.set(-0.18, 0.2, 0.12);
   torso.add(pouch);
+  // Brass belt buckle + miniature holstered screwdriver & spare spanner tucked in pouch
+  const engBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.065, 0.038), mats.gold);
+  engBuckle.position.set(0, 0.22, 0.235);
+  torso.add(engBuckle);
+  const driverHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.014, 0.09, 8), mats.amberGlow);
+  driverHandle.position.set(-0.2, 0.28, 0.125);
+  driverHandle.rotation.z = 0.22;
+  torso.add(driverHandle);
+  const spareRing = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.008, 6, 10), mats.gold);
+  spareRing.position.set(-0.15, 0.28, 0.13);
+  torso.add(spareRing);
 
   const headRig = buildCatHead(furMat, creamMat, innerEarMat, 0xffc638, 0xd47d34, 0.94);
   headRig.head.position.set(0, 0.7, 0.03);
@@ -1113,6 +1356,14 @@ function createEngineer(mats) {
   const wShaft = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.026, 0.34), mats.gold);
   wShaft.position.z = 0.15;
   wrenchPivot.add(wShaft);
+  const wGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.12, 8), mats.obsidianDark);
+  wGrip.rotation.x = Math.PI / 2;
+  wGrip.position.z = 0.04;
+  wrenchPivot.add(wGrip);
+  const wBoxEnd = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.012, 6, 12), mats.goldDark);
+  wBoxEnd.rotation.x = Math.PI / 2;
+  wBoxEnd.position.z = -0.04;
+  wrenchPivot.add(wBoxEnd);
   const wJaw = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.02, 8, 16, Math.PI * 1.45), mats.gold);
   wJaw.rotation.y = Math.PI / 2;
   wJaw.position.z = 0.34;
@@ -1208,7 +1459,7 @@ function createEngineer(mats) {
 }
 
 // ---- 5. SLEEPER: Sleek Charcoal-Obsidian Cat Curled atop Middle Repo Boiler ----
-function createSleeper() {
+function createSleeper(mats) {
   const root = new THREE.Group();
   root.position.set(6.85, 4.28, -0.52);
   root.rotation.y = -0.22;
@@ -1216,6 +1467,20 @@ function createSleeper() {
   const furMat = makeFurMaterial("sleeper", 0.56);
   const slateMat = new THREE.MeshStandardMaterial({ color: 0x384660, roughness: 0.6 });
   const innerEarMat = new THREE.MeshStandardMaterial({ color: 0x7b6c88, roughness: 0.65 });
+
+  // Cozy obsidian-and-gold quilted cushion pad nestled atop Boiler 2's dome
+  const cushion = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.46, 0.065, 18),
+    new THREE.MeshStandardMaterial({ color: 0x162436, roughness: 0.72 })
+  );
+  cushion.position.y = 0.015;
+  root.add(cushion);
+  if (mats?.gold) {
+    const piping = new THREE.Mesh(new THREE.TorusGeometry(0.425, 0.014, 6, 22), mats.gold);
+    piping.rotation.x = Math.PI / 2;
+    piping.position.y = 0.048;
+    root.add(piping);
+  }
 
   const body = new THREE.Group();
   root.add(body);
@@ -1238,12 +1503,13 @@ function createSleeper() {
 
   for (const px of [-0.08, 0.08]) {
     const paw = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), slateMat);
-    paw.scale.set(1.0, 0.55, 1.35);
+    paw.scale.set(1.0, 0.55, 1.25);
     paw.position.set(px, 0.05, 0.24);
     body.add(paw);
+    addPawToes(body, slateMat, 0.056, px, 0.05, 0.24);
   }
 
-  const headRig = buildCatHead(furMat, slateMat, innerEarMat, 0x10f5a8, 0x222a3a, 0.86);
+  const headRig = buildCatHead(furMat, slateMat, innerEarMat, 0x10f5a8, 0x2c3952, 0.86);
   headRig.head.position.set(0.04, 0.24, 0.22);
   body.add(headRig.head);
 
@@ -1279,8 +1545,8 @@ function createSleeper() {
 
       animateTail(tail.joints, tSec, happy ? 3.2 : 1.1, happy ? 0.14 : 0.06, 0.04, 0.35);
 
-      const sleepy = startle ? 0 : happy ? 0.3 : 0.92;
-      setEyeState(headRig.eyes, blinkFactor(tSec, 0.2, 6.0), happy && !startle, startle, sleepy);
+      const sleepy = startle ? 0 : happy ? 0.55 : 1.0;
+      setEyeState(headRig.eyes, 0, happy && !startle, startle, sleepy);
     },
   };
 }
@@ -1331,11 +1597,28 @@ function createPilot(mats, pilotMount) {
   snout.position.set(0, -0.04, 0.17);
   headPivot.add(snout);
 
+  // Shaggy terrier eyebrow tufts & scruffy cheek beard giving distinct terrier character!
+  for (const side of [-1, 1]) {
+    const browTuft = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.065, 5, 8), creamMat);
+    browTuft.rotation.z = Math.PI / 2 - side * 0.22;
+    browTuft.position.set(side * 0.082, 0.102, 0.175);
+    headPivot.add(browTuft);
+
+    const beardTuft = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.095, 7), creamMat);
+    beardTuft.position.set(side * 0.098, -0.065, 0.165);
+    beardTuft.rotation.z = -side * 1.15;
+    headPivot.add(beardTuft);
+  }
+  const chinBeard = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.085, 7), creamMat);
+  chinBeard.rotation.x = Math.PI;
+  chinBeard.position.set(0, -0.105, 0.195);
+  headPivot.add(chinBeard);
+
   const nose = new THREE.Mesh(
     new THREE.SphereGeometry(0.036, 10, 8),
-    new THREE.MeshStandardMaterial({ color: 0x11151d, roughness: 0.3 })
+    new THREE.MeshPhysicalMaterial({ color: 0x11151d, roughness: 0.14, clearcoat: 1.0 })
   );
-  nose.position.set(0, -0.015, 0.265);
+  nose.position.set(0, -0.015, 0.268);
   headPivot.add(nose);
 
   const eyes = [];
@@ -1351,6 +1634,16 @@ function createPilot(mats, pilotMount) {
   const cap = new THREE.Mesh(new THREE.SphereGeometry(0.205, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), capMat);
   cap.position.y = 0.03;
   headPivot.add(cap);
+  // Leather aviator flight-cap ear flaps with brass snap studs
+  for (const side of [-1, 1]) {
+    const capFlap = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.14, 0.1), capMat);
+    capFlap.position.set(side * 0.185, -0.02, -0.01);
+    capFlap.rotation.z = side * 0.14;
+    headPivot.add(capFlap);
+    const snap = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), mats.gold);
+    snap.position.set(side * 0.21, -0.05, 0.01);
+    headPivot.add(snap);
+  }
   const goggles = buildGoggles(mats.gold, mats.cyanGlow, 0.78);
   goggles.position.set(0, 0.11, 0.01);
   goggles.rotation.x = -0.3;
@@ -1372,6 +1665,17 @@ function createPilot(mats, pilotMount) {
   scarfCollar.rotation.x = Math.PI / 2;
   scarfCollar.position.y = 0.37;
   torso.add(scarfCollar);
+
+  // Aviator bomber shearling collar trim + twin brass jacket buttons
+  const shearling = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.026, 8, 16), creamMat);
+  shearling.rotation.x = Math.PI / 2;
+  shearling.position.y = 0.335;
+  torso.add(shearling);
+  for (const bx of [-0.042, 0.042]) {
+    const btn = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), mats.gold);
+    btn.position.set(bx, 0.22, 0.18);
+    torso.add(btn);
+  }
 
   const scarfSegs = [];
   let sParent = new THREE.Group();
@@ -1425,7 +1729,7 @@ export function buildCrew3D(scene, workshop) {
   const operator = createOperator(workshop.mats);
   const kitten = createKitten(workshop.mats);
   const engineer = createEngineer(workshop.mats);
-  const sleeper = createSleeper();
+  const sleeper = createSleeper(workshop.mats);
   const pilot = createPilot(workshop.mats, workshop.airship.pilotMount);
 
   scene.add(stoker.root, operator.root, kitten.root, engineer.root, sleeper.root);

@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=3e2882ca91e2";
+import * as THREE from "../vendor/three-bundle.min.js?v=03af6521d724";
 import {
   createAnalogGauge,
   createBannerTexture,
@@ -6,16 +6,31 @@ import {
   createBrushedMetalTextures,
   createCathedralWallTextures,
   createPlaqueTexture,
-} from "./textures.js?v=3e2882ca91e2";
+} from "./textures.js?v=03af6521d724";
 import {
   createBannerMaterial,
+  createBorosilicateGlassMaterial,
   createCathedralSkyMaterial,
   createConduitMaterial,
   createFireboxShaderMaterial,
   createGlowPoolMaterial,
   createGodRayMaterial,
   createPlasmaCoreMaterial,
-} from "./shaders.js?v=3e2882ca91e2";
+  createWatchGlassMaterial,
+} from "./shaders.js?v=03af6521d724";
+import {
+  addGearDetail,
+  buildAirshipAndMothDetails,
+  buildArchitectureDetails,
+  buildBoilerBankDetails,
+  buildConduitAndWhistleDetails,
+  buildFireboxDetails,
+  buildMainspringDetails,
+  buildTelegraphDetails,
+  createHardwareCollector,
+  createReactorBubbles,
+  enhancePendantLanterns,
+} from "./workshop-details.js?v=03af6521d724";
 
 // Procedural HDR-style studio environment for crisp specular glints on obsidian & gold
 export function createWorkshopEnvMap(renderer) {
@@ -132,6 +147,8 @@ export function createGearMesh(radius, teeth, thickness, spokes, bodyMat, rimMat
   rimRing.position.z = thickness * 0.35;
   group.add(rimRing);
 
+  addGearDetail(group, radius, thickness, spokes, bodyMat, rimMat);
+
   return group;
 }
 
@@ -186,6 +203,16 @@ function makeGaugeUnit(radius, label, accent, goldMat, obsidianMat) {
   );
   face.position.z = 0.085;
   group.add(face);
+
+  // Convex optical watch-glass crystal dome over the analog dial face
+  const watchGlass = new THREE.Mesh(
+    new THREE.SphereGeometry(radius * 0.98, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.36),
+    createWatchGlassMaterial()
+  );
+  watchGlass.scale.set(1, 1, 0.36);
+  watchGlass.rotation.x = Math.PI / 2;
+  watchGlass.position.z = 0.032;
+  group.add(watchGlass);
 
   return { group, update: gauge.update };
 }
@@ -243,16 +270,18 @@ export function buildWorkshop(scene) {
       roughness: 0.3,
     }),
     glass: new THREE.MeshPhysicalMaterial({
-      color: 0xaef4ff,
-      metalness: 0.05,
-      roughness: 0.14,
-      transmission: 0.55,
-      thickness: 0.32,
-      ior: 1.42,
+      color: 0xbaf6ff,
+      metalness: 0.04,
+      roughness: 0.04,
+      transmission: 0.62,
+      thickness: 0.38,
+      ior: 1.52,
+      envMapIntensity: 2.2,
       transparent: true,
-      opacity: 0.28,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
+      opacity: 0.34,
+      depthWrite: false,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
     }),
     cyanGlow: new THREE.MeshStandardMaterial({
       color: 0x00b4d4,
@@ -276,6 +305,10 @@ export function buildWorkshop(scene) {
       metalness: 0.12,
     }),
   };
+
+  const hw = createHardwareCollector(mats);
+  const vesselGlassMat = createBorosilicateGlassMaterial("#9ceeff", true);
+  const smoothGlassMat = createBorosilicateGlassMaterial("#aef4ff", false);
 
   // ---- 1. Reflective Obsidian Basalt Floor ----
   const floorMat = new THREE.MeshStandardMaterial({
@@ -518,7 +551,7 @@ export function buildWorkshop(scene) {
 
   // ---- 5. Swaying Ornate Bioluminescent-and-Gold Pendant Lanterns ----
   const lanterns = [];
-  for (const [lx, ly, lz] of [[-5.75, 9.4, -2.0], [5.75, 9.4, -2.0]]) {
+  for (const [lx, ly, lz] of [[-5.75, 9.4, -3.15], [5.75, 9.4, -3.15]]) {
     const pivot = new THREE.Group();
     pivot.position.set(lx, ly, lz);
 
@@ -571,6 +604,9 @@ export function buildWorkshop(scene) {
     scene.add(sconce);
     sconces.push(sLight);
   }
+
+  const archExtra = buildArchitectureDetails(scene, mats, hw);
+  enhancePendantLanterns(lanterns, mats);
 
   // ---- 6. FIREBOX No. 1 (Left, X = -7.25) ----
   const fireboxGroup = new THREE.Group();
@@ -705,6 +741,7 @@ export function buildWorkshop(scene) {
     coalPile.add(rock);
   }
   scene.add(coalPile);
+  buildFireboxDetails(fireboxGroup, coalPile, mats, hw);
 
   const fireboxPlaque = makePlaqueMesh(1.85, 0.42, "FIREBOX No.1", "#ff9b2e", mats.gold, mats.obsidianDark);
   fireboxPlaque.group.position.set(-7.15, 0.24, 1.02);
@@ -732,9 +769,16 @@ export function buildWorkshop(scene) {
   msPlasma.position.y = 1.72;
   mainspringGroup.add(msPlasma);
 
-  const msGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.94, 0.94, 2.46, 28, 1, true), mats.glass);
+  const msGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.94, 0.94, 2.46, 32, 1, true), vesselGlassMat);
   msGlass.position.y = 1.72;
   mainspringGroup.add(msGlass);
+  // Thick polished glass seat rims top & bottom of the borosilicate chamber
+  for (const gy of [0.56, 2.88]) {
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.935, 0.026, 8, 32), mats.glass);
+    lip.rotation.x = Math.PI / 2;
+    lip.position.y = gy;
+    mainspringGroup.add(lip);
+  }
 
   // Rotating Glowing Double-Helix Aether Core (a classy genomics homage!)
   const helixGroup = new THREE.Group();
@@ -811,7 +855,7 @@ export function buildWorkshop(scene) {
   mainspringGroup.add(pinionGear);
 
   // Crank pin + oscillating connecting rod + vertical glass piston
-  const pistonHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.5, 16, 1, true), mats.glass);
+  const pistonHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.5, 20, 1, true), smoothGlassMat);
   pistonHousing.position.set(1.52, 1.65, 0.92);
   mainspringGroup.add(pistonHousing);
   const pistonTop = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.14, 16), mats.gold);
@@ -838,6 +882,7 @@ export function buildWorkshop(scene) {
   mainspringGroup.add(mainspringLight);
 
   scene.add(mainspringGroup);
+  const mainspringExtra = buildMainspringDetails(mainspringGroup, mats, hw);
 
   const mainspringPlaque = makePlaqueMesh(2.45, 0.42, "AWAITING ACTIVITY", "#00f2ff", mats.gold, mats.obsidianDark);
   mainspringPlaque.group.position.set(-3.7, 0.24, 1.05);
@@ -960,6 +1005,7 @@ export function buildWorkshop(scene) {
   tagInteractive(telegraphKeyGroup, { act: "telegraph", id: "telegraph", label: "Commit Telegraph" });
 
   scene.add(telegraphGroup);
+  const telegraphExtra = buildTelegraphDetails(telegraphGroup, mats, hw);
 
   const telegraphPlaque = makePlaqueMesh(2.2, 0.38, "COMMIT TELEGRAPH", "#14f0c0", mats.gold, mats.obsidianDark);
   telegraphPlaque.group.position.set(0, 1.06, 1.09);
@@ -987,11 +1033,13 @@ export function buildWorkshop(scene) {
     ["#18e8ff", "#52ffa8"],
   ];
   const boilers = [];
+  const boilerGroups = [];
   let boiler1SideValve = null;
 
   boilerXs.forEach((bx, i) => {
     const bGroup = new THREE.Group();
     bGroup.position.set(bx, 0.28, -0.6);
+    boilerGroups.push(bGroup);
 
     const bBase = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.74, 0.62, 20), mats.obsidian);
     bBase.position.y = 0.31;
@@ -1004,7 +1052,7 @@ export function buildWorkshop(scene) {
     plasmaCore.position.y = 1.74;
     bGroup.add(plasmaCore);
 
-    const glassCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.63, 0.63, 2.32, 24, 1, true), mats.glass);
+    const glassCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.63, 0.63, 2.32, 28, 1, true), vesselGlassMat);
     glassCyl.position.y = 1.74;
     bGroup.add(glassCyl);
 
@@ -1129,6 +1177,7 @@ export function buildWorkshop(scene) {
     ladderGroup.add(rung);
   }
   scene.add(ladderGroup);
+  buildBoilerBankDetails(scene, boilerGroups, boilerXs, ladderGroup, ladderLen, mats, hw);
 
   // ---- 10. 3D AETHER CONDUIT PIPELINE NETWORK & CLICKABLE JUNCTIONS ----
   const conduitMat = createConduitMaterial();
@@ -1150,12 +1199,14 @@ export function buildWorkshop(scene) {
     ],
   ];
 
+  const conduitCurves = [];
   for (const pts of conduitLines) {
     const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.18);
+    conduitCurves.push(curve);
     const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 96, 0.095, 12, false), conduitMat);
     scene.add(tube);
 
-    const glassSleeve = new THREE.Mesh(new THREE.TubeGeometry(curve, 96, 0.132, 12, false), mats.glass);
+    const glassSleeve = new THREE.Mesh(new THREE.TubeGeometry(curve, 96, 0.132, 14, false), smoothGlassMat);
     scene.add(glassSleeve);
   }
 
@@ -1224,6 +1275,15 @@ export function buildWorkshop(scene) {
     label: "Pull Steam Whistle",
   });
   scene.add(whistleGroup);
+  const conduitExtra = buildConduitAndWhistleDetails(
+    scene,
+    conduitCurves,
+    junctions,
+    whistleGroup,
+    whistleCord,
+    mats,
+    hw
+  );
 
   // ---- 12. BIOLUMINESCENT AETHER AIRSHIP ----
   const airshipGroup = new THREE.Group();
@@ -1445,6 +1505,14 @@ export function buildWorkshop(scene) {
   aetherMoth.add(mothLight);
   aetherMoth.userData.wings = mothWings;
   scene.add(aetherMoth);
+  const airshipExtra = buildAirshipAndMothDetails(airshipGroup, gondola, aetherMoth, mats);
+  const reactorBubbles = createReactorBubbles(scene, mats, [
+    { x: -3.7, yMin: 0.65, z: -0.6, radius: 0.72, height: 2.1 },
+    { x: 5.25, yMin: 0.96, z: -0.6, radius: 0.44, height: 2.0 },
+    { x: 6.85, yMin: 0.96, z: -0.6, radius: 0.44, height: 2.0 },
+    { x: 8.45, yMin: 0.96, z: -0.6, radius: 0.44, height: 2.0 },
+  ]);
+  hw.flush(scene);
 
   // ---- 14. FOREGROUND DEPTH CORNER GEARS ----
   const fgLeft = createGearMesh(1.35, 14, 0.16, 6, mats.obsidianDark, mats.goldDark);
@@ -1527,17 +1595,23 @@ export function buildWorkshop(scene) {
       gauge: mainspringGauge,
       plaque: mainspringPlaque,
       light: mainspringLight,
+      governorHub: mainspringExtra.governorHub,
+      governorArms: mainspringExtra.governorArms,
     },
     telegraph: {
       group: telegraphGroup,
       keyLever,
       tapeReel,
       gear: telegraphGear,
+      statusBulbs: telegraphExtra.statusBulbs,
+      sparkMat: telegraphExtra.sparkMat,
+      galvNeedle: telegraphExtra.galvNeedle,
     },
     boilers,
     boiler1SideValve,
     boilerBankLight,
     junctions,
+    conduitTurbines: conduitExtra.flowTurbines,
     whistle: {
       group: whistleGroup,
       lever: whistleLever,
@@ -1548,8 +1622,11 @@ export function buildWorkshop(scene) {
       group: airshipGroup,
       propellers,
       pilotMount,
+      bowAnemometer: airshipExtra.bowAnemometer,
     },
     aetherMoth,
+    arch: archExtra,
+    reactorBubbles,
     lights: { hemiLight, keyLight, rimLeft, rimRight, stageFill },
   };
 }
@@ -1561,6 +1638,12 @@ export function updateWorkshop(w, state) {
   w.skyMat.uniforms.uTime.value = tSec;
   w.skyMat.uniforms.uDayMix.value = dayMix;
   w.skyMat.uniforms.uSurge.value = surgeAmt;
+
+  w.arch.windowGlassMat.uniforms.uTime.value = tSec;
+  w.arch.windowGlassMat.uniforms.uDayMix.value = dayMix;
+  w.arch.astroRete.rotation.z = -tSec * 0.18;
+  w.arch.minuteHand.rotation.z = -tSec * 0.22;
+  w.arch.hourHand.rotation.z = -0.85 - tSec * 0.018;
 
   w.godRayMat.uniforms.uTime.value = tSec;
   w.godRayMat.uniforms.uDayMix.value = dayMix;
@@ -1604,6 +1687,11 @@ export function updateWorkshop(w, state) {
   w.mainspring.plasmaMat.uniforms.uSurge.value = surgeAmt;
   w.mainspring.mainGear.rotation.z = -msSpin;
   w.mainspring.pinionGear.rotation.z = msSpin * (16 / 10);
+  w.mainspring.governorHub.rotation.y = tSec * (2.6 + streakFrac * 2.2 + surgeAmt * 4.5);
+  const govFlare = 0.06 + streakFrac * 0.14 + surgeAmt * 0.22;
+  for (const { armPivot, side } of w.mainspring.governorArms) {
+    armPivot.rotation.z = side * govFlare;
+  }
   w.mainspring.light.intensity = 3.2 + surgeAmt * 2.8;
   w.glowPools.mainspring.uniforms.uOpacity.value = 0.24 + surgeAmt * 0.18;
 
@@ -1623,29 +1711,40 @@ export function updateWorkshop(w, state) {
     data.streakDays === null ? "AWAITING ACTIVITY" : `${data.streakDays} DAYS UNDER STEAM`
   );
 
-  // Telegraph reel & gear
+  // Telegraph reel, gear, telemetry bulbs & electric spark contact
   const teleRate = 1 + telegraphBoost * 3.0;
   w.telegraph.tapeReel.rotation.z = -tSec * 0.9 * teleRate;
   w.telegraph.gear.rotation.z = tSec * 2.4 * teleRate;
+  for (const b of w.telegraph.statusBulbs) {
+    b.mat.emissiveIntensity = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(tSec * (2.4 * teleRate) + b.phase));
+  }
+  const keyActive = Math.abs(w.telegraph.keyLever.rotation.z) > 0.05;
+  w.telegraph.sparkMat.emissiveIntensity = keyActive ? 1.85 : 0.15;
+  w.telegraph.galvNeedle.rotation.z = -0.35 + Math.sin(tSec * 5.2 * teleRate) * (0.28 + telegraphBoost * 0.45);
 
   // Repo Boiler Bank — live top 3 public repos
+  const bubbleLevels = [0.28 + streakFrac * 0.56];
   w.boilers.forEach((b, i) => {
     const reading = data.boilers[i] ?? { name: "—", pressure: 0.15 };
+    const level = 0.22 + reading.pressure * 0.66;
+    bubbleLevels.push(level);
     b.plasmaMat.uniforms.uTime.value = tSec + i * 1.7;
-    b.plasmaMat.uniforms.uLevel.value = 0.22 + reading.pressure * 0.66;
+    b.plasmaMat.uniforms.uLevel.value = level;
     b.plasmaMat.uniforms.uSurge.value = surgeAmt;
     b.gauge.update(reading.pressure + Math.sin(tSec * 1.8 + i) * 0.015);
     b.wheel.rotation.z = Math.sin(tSec * 0.6 + i * 2) * 0.25 + surgeAmt * tSec * 2.0;
     b.plaque.setText(reading.name.toUpperCase());
   });
+  w.reactorBubbles.update(tSec, surgeAmt, bubbleLevels);
   w.boilerBankLight.intensity = 3.6 + surgeAmt * 2.5;
 
-  // Junction spinning rings
+  // Junction spinning rings & internal brass flow turbines
   w.junctions.forEach((j, idx) => {
     const rate = 1.1 + surgeAmt * 4.5;
     j.ringA.rotation.y = tSec * rate + idx;
     j.ringA.rotation.x = Math.sin(tSec * 0.7 + idx) * 0.4;
     j.ringB.rotation.z = -tSec * rate * 1.3;
+    w.conduitTurbines[idx].rotation.z = tSec * (2.4 + surgeAmt * 7.5) * (idx % 2 === 0 ? 1 : -1);
   });
 
   // Whistle pull animation
@@ -1661,6 +1760,7 @@ export function updateWorkshop(w, state) {
   for (const prop of w.airship.propellers) {
     prop.rotation.x += 0.36;
   }
+  w.airship.bowAnemometer.rotation.x -= 0.24;
   const prText =
     data.openPrs === null
       ? "GITHUB PRS"
