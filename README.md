@@ -1,60 +1,58 @@
-# The Aether Works
+# Michael Denyer · Genomics · Data Engineering · AI
 
 Personal landing page at [michael-denyer.github.io](https://michael-denyer.github.io) —
-a steampunk workshop run by cats, powered by commits.
+an interactive 3D obsidian and bioluminescent glass workshop run by cats and dogs,
+powered by live GitHub commits.
 
 ## What's in the scene
 
-- Boiler gauges, the airship's PR banner, the mainspring streak dial, and the
-  commit telegraph ticker all read live GitHub data client-side (unauthenticated
-  API + the profile repo's rendered café SVG), with baked fallbacks so the
-  workshop never goes dark.
-- Mouse parallax across five depth layers.
-- Click near a boiler to vent steam. The ◐ valve flips day/night; it otherwise
-  follows `prefers-color-scheme`.
-- Illustrated Victorian engine-room architecture, copper boilers with lit
-  water levels, engraved brass gears, a moving crank, and a caged firebox.
-- Painted animal crew with leather aprons, goggles, a waistcoat and watch
-  chain, and an aviator helmet. Individually drawn animation poses show
-  wrench strokes, telegraph taps, a complete shovel cycle, running strides,
-  sleeping twitches, and the pilot looking around.
-- Pause the machinery with the pause icon. The workshop starts paused
-  when `prefers-reduced-motion` is enabled.
-- On phones, use the workshop slider to reach the furnace and boiler bank.
-  Touches use their own coordinates, so the crew respond without mouse movement.
+- Boiler plasma reactors, the airship's waving PR pennant, the mainspring double-helix
+  streak reactor, analog dials, the 19-cell per-character Solari split-flap repo board
+  with hover preview cards, and the bottom commit telemetry ticker all read live GitHub
+  data client-side (unauthenticated API + the profile repo's rendered café SVG), with
+  baked fallbacks so the workshop never goes dark.
+- Real-time Three.js WebGL scene with ACES Filmic tone mapping, studio PMREM metallic
+  reflections, selective `UnrealBloomPass`, and custom GLSL shaders for the cathedral
+  aurora skyline, bioluminescent plasma cores, flowing aether conduits, volumetric
+  firebox flames, and diagonal cathedral god rays.
+- Six articulated 3D animals (English bulldog stoker scooping from a riveted coal bunker,
+  grey tabby telegraph operator, ginger-and-white kitten chasing a fluttering clockwork
+  aether moth, orange tabby ladder engineer ratcheting Boiler 1's side valve, charcoal
+  boiler sleeper, and aviator airship pilot dog) with hierarchical multi-joint kinematics,
+  blinking eyelids, swiveling ears, flowing tails, cursor tracking, 3D acoustic ripple
+  rings, cathedral-reverb Web Audio synthesis, and a recorded dog bark.
+- Smooth camera parallax on desktop and a workshop pan slider on phones.
+- The ◐ control transitions between Midnight Bioluminescence and Twilight Sapphire
+  Atelier lighting. The pause icon freezes animation (and starts paused when
+  `prefers-reduced-motion` is enabled).
 
 ## Stack
 
-Vanilla ES modules with one 2D scene canvas.
-Run `python3 -m http.server` and open it. No build step or runtime package dependencies.
+Zero-build static ES modules with a self-hosted, MIT-licensed Three.js bundle
+(`vendor/three-bundle.min.js`) under a strict `script-src 'self'` Content Security Policy.
+Run `python3 -m http.server` and open it.
 
 ```text
-index.html      shell + masthead
-style.css       brass plaque chrome
-js/main.js      scene, layers, loop, input, palettes
-js/sprites.js   sprite drawing and procedural fallbacks
-js/artwork.js   atlas crops, asset loading, and painted-sprite placement
-js/crew-animation.js  pose timing, foot registration, and the kitten's chase
-js/data.js      live GitHub data with fallbacks
-assets/         compressed backdrop, sprite atlases, and generation briefs
+index.html                  shell, header, split-flap repo board, HUD overlay, and ticker
+style.css                   obsidian and frosted-glass chrome + 3D split-flap animations
+vendor/three-bundle.min.js  self-hosted Three.js + post-processing passes (MIT)
+js/main.js                  WebGLRenderer, EffectComposer, raycasting, camera, loop
+js/workshop.js              obsidian cathedral architecture, reactors, gears, airship, moth
+js/shaders.js               custom GLSL aurora, plasma, conduit, flame, and god-ray shaders
+js/textures.js              procedural basalt/stone/metal/fur PBR maps, gauges, plaques
+js/crew3d.js                stylized 3D cats and dogs with hierarchical joint animation
+js/crew-animation.js        continuous chase physics and shared kinematic envelopes
+js/effects3d.js             3D particles, acoustic ripples, steam plumes, parachuted PR crates
+js/split-flap.js            per-character Solari repo display and expanded hover preview card
+js/audio.js                 cathedral-reverb Web Audio synth + dog-bark.wav playback
+js/data.js                  live GitHub data with public-only filtering and fallbacks
 ```
 
-The backdrop, machinery atlas, and six crew sheets total about 1.6 MiB. Gauges
-still use live readings, and the crew retains its click reactions and sounds.
-If artwork cannot load, the original articulated canvas crew remains
-available. There are no runtime package dependencies or build steps.
-
-For an enlarged animation study with playback controls, open
-`/scripts/crew-preview.html` on the local server. Run
-`node scripts/check-crew.mjs` to check chase continuity, turning, and pause.
+For an up-close turntable of all six 3D crew members with interactive pose controls,
+open `/scripts/crew-preview.html` on the local server. Run `node scripts/check-crew.mjs`
+to check chase continuity, turning, and pause.
 
 `npm ci --ignore-scripts && npm run lint` runs ESLint over the `.js` and `.mjs`
-files. It does not read the inline script in `scripts/crew-preview.html`.
-The page itself loads none of these packages. `prek run --all-files` runs
-actionlint and markdownlint.
-
-Before publishing edits, run `node scripts/version-assets.mjs`. It derives a
-release ID from the site contents and updates every local script, stylesheet,
-and image URL together. `node scripts/version-assets.mjs --check` verifies
-that the URLs match the current files. The release ID is also recorded in
-the page's `aether-release` meta tag for checking which version loaded.
+files. Before publishing edits, run `node scripts/version-assets.mjs` to stamp every
+local asset with the same content-derived release ID, and verify with
+`node scripts/version-assets.mjs --check`.
