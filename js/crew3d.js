@@ -1,6 +1,6 @@
-import * as THREE from "../vendor/three-bundle.js?v=fd92261926eb";
-import { createFurTexture } from "./textures.js?v=fd92261926eb";
-import { blinkFactor, damp, morsePress } from "./crew-animation.js?v=fd92261926eb";
+import * as THREE from "../vendor/three-bundle.min.js?v=3e2882ca91e2";
+import { createFurTexture } from "./textures.js?v=3e2882ca91e2";
+import { blinkFactor, damp, morsePress } from "./crew-animation.js?v=3e2882ca91e2";
 
 function tagInteractive(root, info) {
   root.traverse((obj) => {

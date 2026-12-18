@@ -29,23 +29,23 @@ powered by live GitHub commits.
 ## Stack
 
 Zero-build static ES modules with a self-hosted, MIT-licensed Three.js bundle
-(`vendor/three-bundle.js`) under a strict `script-src 'self'` Content Security Policy.
+(`vendor/three-bundle.min.js`) under a strict `script-src 'self'` Content Security Policy.
 Run `python3 -m http.server` and open it.
 
 ```text
-index.html             shell, header, split-flap repo board, HUD overlay, and ticker
-style.css              obsidian and frosted-glass chrome + 3D split-flap animations
-vendor/three-bundle.js self-hosted Three.js + post-processing passes (MIT)
-js/main.js             WebGLRenderer, EffectComposer, raycasting, camera, loop
-js/workshop.js         obsidian cathedral architecture, reactors, gears, airship, moth
-js/shaders.js          custom GLSL aurora, plasma, conduit, flame, and god-ray shaders
-js/textures.js         procedural basalt/stone/metal/fur PBR maps, gauges, plaques
-js/crew3d.js           stylized 3D cats and dogs with hierarchical joint animation
-js/crew-animation.js   continuous chase physics and shared kinematic envelopes
-js/effects3d.js        3D particles, acoustic ripples, steam plumes, parachuted PR crates
-js/split-flap.js       per-character Solari repo display and expanded hover preview card
-js/audio.js            cathedral-reverb Web Audio synth + dog-bark.wav playback
-js/data.js             live GitHub data with public-only filtering and fallbacks
+index.html                  shell, header, split-flap repo board, HUD overlay, and ticker
+style.css                   obsidian and frosted-glass chrome + 3D split-flap animations
+vendor/three-bundle.min.js  self-hosted Three.js + post-processing passes (MIT)
+js/main.js                  WebGLRenderer, EffectComposer, raycasting, camera, loop
+js/workshop.js              obsidian cathedral architecture, reactors, gears, airship, moth
+js/shaders.js               custom GLSL aurora, plasma, conduit, flame, and god-ray shaders
+js/textures.js              procedural basalt/stone/metal/fur PBR maps, gauges, plaques
+js/crew3d.js                stylized 3D cats and dogs with hierarchical joint animation
+js/crew-animation.js        continuous chase physics and shared kinematic envelopes
+js/effects3d.js             3D particles, acoustic ripples, steam plumes, parachuted PR crates
+js/split-flap.js            per-character Solari repo display and expanded hover preview card
+js/audio.js                 cathedral-reverb Web Audio synth + dog-bark.wav playback
+js/data.js                  live GitHub data with public-only filtering and fallbacks
 ```
 
 For an up-close turntable of all six 3D crew members with interactive pose controls,

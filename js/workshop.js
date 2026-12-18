@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.js?v=fd92261926eb";
+import * as THREE from "../vendor/three-bundle.min.js?v=3e2882ca91e2";
 import {
   createAnalogGauge,
   createBannerTexture,
@@ -6,7 +6,7 @@ import {
   createBrushedMetalTextures,
   createCathedralWallTextures,
   createPlaqueTexture,
-} from "./textures.js?v=fd92261926eb";
+} from "./textures.js?v=3e2882ca91e2";
 import {
   createBannerMaterial,
   createCathedralSkyMaterial,
@@ -15,7 +15,7 @@ import {
   createGlowPoolMaterial,
   createGodRayMaterial,
   createPlasmaCoreMaterial,
-} from "./shaders.js?v=fd92261926eb";
+} from "./shaders.js?v=3e2882ca91e2";
 
 // Procedural HDR-style studio environment for crisp specular glints on obsidian & gold
 export function createWorkshopEnvMap(renderer) {

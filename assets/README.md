@@ -2,7 +2,7 @@
 
 All visual geometry, PBR basalt and brushed-metal surfaces, procedural fur coats,
 custom GLSL shaders, and articulated 3D crew rigs are rendered live in WebGL
-through Three.js (self-hosted in `vendor/three-bundle.js`).
+through Three.js (self-hosted in `vendor/three-bundle.min.js`).
 
 ## Audio
 

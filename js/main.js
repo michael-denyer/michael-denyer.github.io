@@ -1,11 +1,11 @@
-import * as THREE from "../vendor/three-bundle.js?v=fd92261926eb";
-import * as sfx from "./audio.js?v=fd92261926eb";
-import { fallback, fetchLive } from "./data.js?v=fd92261926eb";
-import { advanceChase, damp } from "./crew-animation.js?v=fd92261926eb";
-import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=fd92261926eb";
-import { buildCrew3D } from "./crew3d.js?v=fd92261926eb";
-import { createEffects3D } from "./effects3d.js?v=fd92261926eb";
-import { createSplitFlap } from "./split-flap.js?v=fd92261926eb";
+import * as THREE from "../vendor/three-bundle.min.js?v=3e2882ca91e2";
+import * as sfx from "./audio.js?v=3e2882ca91e2";
+import { fallback, fetchLive } from "./data.js?v=3e2882ca91e2";
+import { advanceChase, damp } from "./crew-animation.js?v=3e2882ca91e2";
+import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=3e2882ca91e2";
+import { buildCrew3D } from "./crew3d.js?v=3e2882ca91e2";
+import { createEffects3D } from "./effects3d.js?v=3e2882ca91e2";
+import { createSplitFlap } from "./split-flap.js?v=3e2882ca91e2";
 
 const canvas = document.getElementById("scene");
 const hudLayer = document.getElementById("hud-layer");
