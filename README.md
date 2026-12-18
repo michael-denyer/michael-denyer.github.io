@@ -38,6 +38,7 @@ style.css                   obsidian and frosted-glass chrome + 3D split-flap an
 vendor/three-bundle.min.js  self-hosted Three.js + post-processing passes (MIT)
 js/main.js                  WebGLRenderer, EffectComposer, raycasting, camera, loop
 js/workshop.js              obsidian cathedral architecture, reactors, gears, airship, moth
+js/workshop-details.js      instanced hardware, trusses, fittings, telemetry, and prop details
 js/shaders.js               custom GLSL aurora, plasma, conduit, flame, and god-ray shaders
 js/textures.js              procedural basalt/stone/metal/fur PBR maps, gauges, plaques
 js/crew3d.js                stylized 3D cats and dogs with hierarchical joint animation

@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=3e2882ca91e2";
+import * as THREE from "../vendor/three-bundle.min.js?v=03af6521d724";
 
 const ARCH_FONT = '"SF Pro Display", "Inter", "Avenir Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
@@ -235,87 +235,231 @@ export function createCathedralWallTextures() {
 export function createFurTexture(style) {
   const size = 512;
   const { canvas, ctx } = makeCanvas(size, size);
+  const bump = makeCanvas(size, size);
+  const bCtx = bump.ctx;
   const rand = seeded(style.split("").reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 17));
 
   const palettes = {
-    orangeTabby: { base: "#eb9444", light: "#f7cfa0", stripe: "#b35418", strokes: 1800 },
-    greyTabby: { base: "#8b96aa", light: "#ced7e6", stripe: "#454f63", strokes: 1800 },
-    kitten: { base: "#f4f6fb", light: "#ffffff", stripe: "#ec8c3a", strokes: 1400 },
-    sleeper: { base: "#283244", light: "#475775", stripe: "#161d29", strokes: 1600 },
-    bulldog: { base: "#c8864e", light: "#f1efe9", stripe: "#8f5427", strokes: 1600 },
-    pilot: { base: "#9e5522", light: "#ecdcc8", stripe: "#5c2c0e", strokes: 1500 },
+    orangeTabby: { base: "#e88f3e", mid: "#d6772b", light: "#f9d6aa", stripe: "#9d4412", sheen: 0xffd29a, strokes: 4200 },
+    greyTabby: { base: "#8793a8", mid: "#6d798f", light: "#d6dfee", stripe: "#394256", sheen: 0xcbe0ff, strokes: 4200 },
+    kitten: { base: "#f5f7fc", mid: "#e8edf6", light: "#ffffff", stripe: "#e68536", sheen: 0xfff2e4, strokes: 3600 },
+    sleeper: { base: "#242e40", mid: "#1b2434", light: "#4d6185", stripe: "#111722", sheen: 0x7cb8ff, strokes: 3800 },
+    bulldog: { base: "#c68249", mid: "#ae6c37", light: "#f2efe8", stripe: "#7a441d", sheen: 0xf7d7b2, strokes: 3800 },
+    pilot: { base: "#9c5321", mid: "#7e3f16", light: "#eddcc7", stripe: "#4f240a", sheen: 0xf5c898, strokes: 3800 },
   };
   const pal = palettes[style] ?? palettes.orangeTabby;
 
+  // Soft tonal undercoat gradient (richer dorsal crown -> plush cream belly)
   const grad = ctx.createLinearGradient(0, 0, 0, size);
-  grad.addColorStop(0, pal.base);
-  grad.addColorStop(0.55, pal.base);
+  grad.addColorStop(0, pal.mid);
+  grad.addColorStop(0.28, pal.base);
+  grad.addColorStop(0.68, pal.base);
   grad.addColorStop(1, pal.light);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
+  bCtx.fillStyle = "#787878";
+  bCtx.fillRect(0, 0, size, size);
+
   if (style === "orangeTabby" || style === "greyTabby") {
+    // Organic broken mackerel tabby bands + subtle dorsal spine stripe & mottled ticking
     ctx.fillStyle = pal.stripe;
-    for (let i = 0; i < 9; i++) {
-      const y = 32 + i * 52;
-      ctx.globalAlpha = 0.42;
+    for (let i = 0; i < 11; i++) {
+      const y = 22 + i * 45;
+      ctx.globalAlpha = 0.34 + (i % 2) * 0.14;
       ctx.beginPath();
       ctx.moveTo(0, y);
-      ctx.bezierCurveTo(size * 0.3, y - 22, size * 0.7, y + 22, size, y);
-      ctx.lineTo(size, y + 18);
-      ctx.bezierCurveTo(size * 0.7, y + 40, size * 0.3, y - 4, 0, y + 18);
+      ctx.bezierCurveTo(size * 0.25, y - 24, size * 0.55, y + 18, size, y - 6);
+      ctx.lineTo(size, y + 14);
+      ctx.bezierCurveTo(size * 0.55, y + 36, size * 0.25, y - 2, 0, y + 16);
       ctx.closePath();
       ctx.fill();
     }
+    // Fine forehead / dorsal tabby accent streaks
+    ctx.globalAlpha = 0.24;
+    for (let s = 0; s < 5; s++) {
+      const sx = size * (0.28 + s * 0.11);
+      ctx.fillRect(sx, 0, 7, size * 0.28);
+    }
     ctx.globalAlpha = 1;
   } else if (style === "kitten") {
-    ctx.fillStyle = pal.stripe;
-    ctx.globalAlpha = 0.92;
-    for (const [cx, cy, rx, ry] of [
-      [130, 140, 110, 75],
-      [370, 150, 115, 82],
-      [256, 75, 130, 58],
+    // Soft feathered organic calico patches (ginger + warm honey-tortoiseshell feathered edges!)
+    for (const [cx, cy, rx, ry, col] of [
+      [130, 140, 112, 76, pal.stripe],
+      [372, 152, 118, 84, pal.stripe],
+      [256, 72, 134, 62, "#d46e22"],
+      [148, 128, 62, 42, "#a94d18"],
+      [360, 146, 56, 38, "#b8581d"],
     ]) {
+      const rg = ctx.createRadialGradient(cx, cy, Math.min(rx, ry) * 0.35, cx, cy, Math.max(rx, ry));
+      rg.addColorStop(0, col);
+      rg.addColorStop(0.76, col);
+      rg.addColorStop(1, "rgba(230,133,54,0)");
+      ctx.fillStyle = rg;
       ctx.beginPath();
       ctx.ellipse(cx, cy, rx, ry, 0.2, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.globalAlpha = 1;
   } else if (style === "bulldog") {
-    const blaze = ctx.createRadialGradient(size * 0.5, size * 0.72, 20, size * 0.5, size * 0.72, 165);
+    // Creamy chest/muzzle blaze + warm brindle shoulder mottling
+    const blaze = ctx.createRadialGradient(size * 0.5, size * 0.72, 22, size * 0.5, size * 0.72, 175);
     blaze.addColorStop(0, pal.light);
-    blaze.addColorStop(0.65, pal.light);
-    blaze.addColorStop(1, "rgba(241,239,233,0)");
+    blaze.addColorStop(0.62, pal.light);
+    blaze.addColorStop(1, "rgba(242,239,232,0)");
     ctx.fillStyle = blaze;
     ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = pal.stripe;
+    ctx.globalAlpha = 0.2;
+    for (let i = 0; i < 16; i++) {
+      ctx.beginPath();
+      ctx.ellipse(rand() * size, rand() * size * 0.58, 16 + rand() * 28, 6 + rand() * 12, (rand() - 0.5) * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   } else if (style === "sleeper") {
-    const sheen = ctx.createRadialGradient(size * 0.45, size * 0.3, 15, size * 0.45, size * 0.3, 210);
-    sheen.addColorStop(0, "rgba(116, 154, 212, 0.35)");
-    sheen.addColorStop(1, "rgba(116, 154, 212, 0)");
+    // Silky midnight-slate dorsal sheen with faint ghost-tabby velvet shimmer
+    const sheen = ctx.createRadialGradient(size * 0.45, size * 0.28, 15, size * 0.45, size * 0.28, 230);
+    sheen.addColorStop(0, "rgba(128, 168, 228, 0.38)");
+    sheen.addColorStop(1, "rgba(128, 168, 228, 0)");
     ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = pal.stripe;
+    ctx.globalAlpha = 0.28;
+    for (let i = 0; i < 8; i++) {
+      const y = 36 + i * 58;
+      ctx.fillRect(0, y, size, 12);
+    }
+    ctx.globalAlpha = 1;
+  } else if (style === "pilot") {
+    // Warm chestnut terrier saddle + lighter honey feathering along lower flanks
+    const saddle = ctx.createRadialGradient(size * 0.5, size * 0.24, 20, size * 0.5, size * 0.24, 195);
+    saddle.addColorStop(0, pal.stripe);
+    saddle.addColorStop(0.65, "rgba(79,36,10,0.35)");
+    saddle.addColorStop(1, "rgba(79,36,10,0)");
+    ctx.fillStyle = saddle;
     ctx.fillRect(0, 0, size, size);
   }
 
+  // Multi-scale directional plush fur strokes (soft undercoat -> guard hairs -> crisp sunlit hair tips) + paired bump map
   ctx.lineCap = "round";
+  bCtx.lineCap = "round";
   for (let i = 0; i < pal.strokes; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const len = 8 + rand() * 14;
-    const ang = Math.PI * 0.5 + (rand() - 0.5) * 0.55;
-    ctx.strokeStyle = rand() > 0.5 ? pal.light : pal.stripe;
-    ctx.globalAlpha = 0.14 + rand() * 0.14;
-    ctx.lineWidth = 1.2 + rand() * 1.4;
+    const fine = i > pal.strokes * 0.65;
+    const len = fine ? 6 + rand() * 10 : 10 + rand() * 16;
+    const wave = Math.sin((x / size) * Math.PI * 4) * 0.14;
+    const ang = Math.PI * 0.5 + wave + (rand() - 0.5) * 0.48;
+    const x2 = x + Math.cos(ang) * len;
+    const y2 = y + Math.sin(ang) * len;
+    const pick = rand();
+    ctx.strokeStyle = pick > 0.62 ? pal.light : pick > 0.28 ? pal.base : pal.stripe;
+    ctx.globalAlpha = fine ? 0.16 + rand() * 0.16 : 0.12 + rand() * 0.12;
+    ctx.lineWidth = fine ? 0.8 + rand() * 0.9 : 1.5 + rand() * 1.6;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    ctx.lineTo(x2, y2);
     ctx.stroke();
+
+    // Matching micro-hair height stroke in bumpMap so fur responds organically to directional & rim lights
+    const lum = pick > 0.5 ? 175 + Math.floor(rand() * 65) : 55 + Math.floor(rand() * 55);
+    bCtx.strokeStyle = `rgb(${lum},${lum},${lum})`;
+    bCtx.globalAlpha = 0.28;
+    bCtx.lineWidth = fine ? 0.9 : 1.7;
+    bCtx.beginPath();
+    bCtx.moveTo(x, y);
+    bCtx.lineTo(x2, y2);
+    bCtx.stroke();
   }
   ctx.globalAlpha = 1;
+  bCtx.globalAlpha = 1;
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 4;
+
+  const bumpMap = new THREE.CanvasTexture(bump.canvas);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.anisotropy = 4;
+
+  return { map, bumpMap, sheenHex: pal.sheen };
+}
+
+// Ornate Cathedral Sidereal Astrolabe / Observatory Clock Dial (512x512)
+export function createAstrolabeDialTexture() {
+  const size = 512;
+  const { canvas, ctx } = makeCanvas(size, size);
+  const cx = size / 2;
+  const cy = size / 2;
+
+  // Deep starry midnight sapphire enamel dial
+  const bg = ctx.createRadialGradient(cx, cy, 18, cx, cy, 240);
+  bg.addColorStop(0, "#102848");
+  bg.addColorStop(0.62, "#09182e");
+  bg.addColorStop(1, "#050d1a");
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 248, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Concentric engraved brass celestial altitude rings
+  for (const [r, w, col] of [
+    [232, 4, "#e6be68"],
+    [206, 2, "rgba(230,190,104,0.55)"],
+    [164, 2.5, "rgba(0,229,255,0.45)"],
+    [116, 1.5, "rgba(230,190,104,0.45)"],
+    [68, 2, "rgba(16,245,168,0.4)"],
+  ]) {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Off-center ecliptic orbit ring
+  ctx.strokeStyle = "rgba(230,190,104,0.65)";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy - 26, 128, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 60 fine degree ticks + 12 Roman numerals around chapter ring
+  const numerals = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (let i = 0; i < 60; i++) {
+    const a = (i / 60) * Math.PI * 2 - Math.PI / 2;
+    const major = i % 5 === 0;
+    ctx.strokeStyle = major ? "#f0cf80" : "rgba(160,210,235,0.42)";
+    ctx.lineWidth = major ? 3 : 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (major ? 206 : 216), cy + Math.sin(a) * (major ? 206 : 216));
+    ctx.lineTo(cx + Math.cos(a) * 230, cy + Math.sin(a) * 230);
+    ctx.stroke();
+
+    if (major) {
+      ctx.fillStyle = "#f4dc9b";
+      ctx.font = "700 22px Georgia, serif";
+      ctx.fillText(numerals[i / 5], cx + Math.cos(a) * 184, cy + Math.sin(a) * 184);
+    }
+  }
+
+  // Subtle constellation star dots inside inner celestial sphere
+  const rand = seeded(409);
+  for (let i = 0; i < 28; i++) {
+    const r = 24 + rand() * 124;
+    const a = rand() * Math.PI * 2;
+    ctx.fillStyle = i % 3 === 0 ? "#5ef8ff" : "#fff1c8";
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 1.8 + rand() * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
