@@ -26,7 +26,7 @@ a steampunk workshop run by cats, powered by commits.
 ## Stack
 
 Vanilla ES modules with one 2D scene canvas.
-Run `python3 -m http.server` and open it. No build step or package dependencies.
+Run `python3 -m http.server` and open it. No build step or runtime package dependencies.
 
 ```text
 index.html      shell + masthead
@@ -47,6 +47,11 @@ available. There are no runtime package dependencies or build steps.
 For an enlarged animation study with playback controls, open
 `/scripts/crew-preview.html` on the local server. Run
 `node scripts/check-crew.mjs` to check chase continuity, turning, and pause.
+
+`npm ci --ignore-scripts && npm run lint` runs ESLint over the `.js` and `.mjs`
+files. It does not read the inline script in `scripts/crew-preview.html`.
+The page itself loads none of these packages. `prek run --all-files` runs
+actionlint and markdownlint.
 
 Before publishing edits, run `node scripts/version-assets.mjs`. It derives a
 release ID from the site contents and updates every local script, stylesheet,

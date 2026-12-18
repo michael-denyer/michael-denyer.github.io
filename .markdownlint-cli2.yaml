@@ -1,0 +1,3 @@
+config:
+  # Paragraphs are one line each, and asset credits carry long URLs.
+  MD013: false
