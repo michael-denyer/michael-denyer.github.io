@@ -1,11 +1,11 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=03af6521d724";
-import * as sfx from "./audio.js?v=03af6521d724";
-import { fallback, fetchLive } from "./data.js?v=03af6521d724";
-import { advanceChase, damp } from "./crew-animation.js?v=03af6521d724";
-import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=03af6521d724";
-import { buildCrew3D } from "./crew3d.js?v=03af6521d724";
-import { createEffects3D } from "./effects3d.js?v=03af6521d724";
-import { createSplitFlap } from "./split-flap.js?v=03af6521d724";
+import * as THREE from "../vendor/three-bundle.min.js?v=1d0c85e3bf4a";
+import * as sfx from "./audio.js?v=1d0c85e3bf4a";
+import { fallback, fetchLive } from "./data.js?v=1d0c85e3bf4a";
+import { advanceChase, damp } from "./crew-animation.js?v=1d0c85e3bf4a";
+import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=1d0c85e3bf4a";
+import { buildCrew3D } from "./crew3d.js?v=1d0c85e3bf4a";
+import { createEffects3D } from "./effects3d.js?v=1d0c85e3bf4a";
+import { createSplitFlap } from "./split-flap.js?v=1d0c85e3bf4a";
 
 const canvas = document.getElementById("scene");
 const hudLayer = document.getElementById("hud-layer");
@@ -65,7 +65,7 @@ composer.addPass(new THREE.OutputPass());
 
 // Build 3D Obsidian & Bioluminescent Glass Workshop + Articulated Animal Crew + Effects
 const workshop = buildWorkshop(scene);
-const crew = buildCrew3D(scene, workshop);
+const crew = await buildCrew3D(scene, workshop);
 const effects = createEffects3D(scene, hudLayer);
 
 // ---- Lighting mode (Midnight Bioluminescence vs Twilight Sapphire Atelier) ----
@@ -389,7 +389,7 @@ const crewCallbacks = {
     }
   },
   setSideValveAngle(angle) {
-    if (workshop.boiler1SideValve) workshop.boiler1SideValve.rotation.x = angle;
+    if (workshop.boiler1SideValve) workshop.boiler1SideValve.rotation.z = angle;
   },
 };
 

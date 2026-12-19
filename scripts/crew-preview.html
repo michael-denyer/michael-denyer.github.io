@@ -22,9 +22,9 @@
 </div>
 <canvas id="study"></canvas>
 <script type="module">
-import * as THREE from '../vendor/three-bundle.min.js?v=03af6521d724';
-import { createWorkshopEnvMap } from '../js/workshop.js?v=03af6521d724';
-import { buildCrew3D } from '../js/crew3d.js?v=03af6521d724';
+import * as THREE from '../vendor/three-bundle.min.js?v=1d0c85e3bf4a';
+import { createWorkshopEnvMap } from '../js/workshop.js?v=1d0c85e3bf4a';
+import { buildCrew3D } from '../js/crew3d.js?v=1d0c85e3bf4a';
 
 const canvas = document.getElementById('study');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -65,7 +65,7 @@ const dummyWorkshop = {
   airship: { pilotMount: new THREE.Group() },
 };
 
-const crew = buildCrew3D(stage, dummyWorkshop);
+const crew = await buildCrew3D(stage, dummyWorkshop);
 stage.add(dummyWorkshop.airship.pilotMount);
 
 const baseAngles = [0.22, 0.15, 0.0, -0.15, -0.12, -0.45];

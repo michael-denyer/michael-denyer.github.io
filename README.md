@@ -41,7 +41,8 @@ js/workshop.js              obsidian cathedral architecture, reactors, gears, ai
 js/workshop-details.js      instanced hardware, trusses, fittings, telemetry, and prop details
 js/shaders.js               custom GLSL aurora, plasma, conduit, flame, and god-ray shaders
 js/textures.js              procedural basalt/stone/metal/fur PBR maps, gauges, plaques
-js/crew3d.js                stylized 3D cats and dogs with hierarchical joint animation
+js/crew3d.js                sculpted SkinnedMesh cats and dogs with 2-bone IK animation
+js/crew-rig.js              binary SkinnedMesh loader, 2-bone analytical IK, spline sampler
 js/crew-animation.js        continuous chase physics and shared kinematic envelopes
 js/effects3d.js             3D particles, acoustic ripples, steam plumes, parachuted PR crates
 js/split-flap.js            per-character Solari repo display and expanded hover preview card

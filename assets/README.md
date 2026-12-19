@@ -1,8 +1,14 @@
 # Workshop assets
 
-All visual geometry, PBR basalt and brushed-metal surfaces, procedural fur coats,
-custom GLSL shaders, and articulated 3D crew rigs are rendered live in WebGL
-through Three.js (self-hosted in `vendor/three-bundle.min.js`).
+Workshop geometry, PBR basalt and brushed-metal surfaces, and custom GLSL shaders
+are rendered live in WebGL through Three.js (self-hosted in `vendor/three-bundle.min.js`).
+
+## Sculpted Rigged Crew (`assets/crew/*.bin`)
+
+The six 3D animals (`stoker.bin`, `operator.bin`, `kitten.bin`, `engineer.bin`,
+`sleeper.bin`, `pilot.bin`) are smooth SDF-sculpted, Surface-Nets-meshed,
+Taubin-smoothed, AO-shaded, bone-skinned binary meshes generated reproducibly
+via `bun scripts/build-crew-models.mjs`.
 
 ## Audio
 
