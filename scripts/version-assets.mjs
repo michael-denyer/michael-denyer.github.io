@@ -17,7 +17,7 @@ const vendor = (await readdir(path.join(root, 'vendor')))
 const pages = ['index.html', 'scripts/crew-preview.html'];
 const textFiles = [...pages, ...code, 'style.css'];
 const assetFiles = (await readdir(path.join(root, 'assets'), { recursive: true }))
-  .filter((name) => /\.(webp|wav)$/.test(name))
+  .filter((name) => /\.(webp|wav|bin)$/.test(name))
   .map((name) => `assets/${name}`)
   .sort();
 
@@ -37,7 +37,7 @@ for (const name of [...textFiles, ...vendor, ...assetFiles, 'favicon.svg']) {
 const release = hash.digest('hex').slice(0, 12);
 let changed = false;
 for (const [name, source] of contents) {
-  let output = normalize(source).replace(/(['"`])([^'"`\s]+\.(?:js|css|webp|svg|wav))\1/g, (match, quote, url) =>
+  let output = normalize(source).replace(/(['"`])([^'"`\s]+\.(?:js|css|webp|svg|wav|bin))\1/g, (match, quote, url) =>
     /^(?:[a-z]+:|\/\/)/i.test(url) ? match : `${quote}${url}?v=${release}${quote}`
   );
   output = output.replace('name="aether-release" content="RELEASE"', `name="aether-release" content="${release}"`);

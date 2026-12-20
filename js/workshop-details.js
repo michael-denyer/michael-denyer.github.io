@@ -1,6 +1,6 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=03af6521d724";
-import { createAstrolabeDialTexture } from "./textures.js?v=03af6521d724";
-import { createCathedralWindowGlassMaterial, createWatchGlassMaterial } from "./shaders.js?v=03af6521d724";
+import * as THREE from "../vendor/three-bundle.min.js?v=1d0c85e3bf4a";
+import { createAstrolabeDialTexture } from "./textures.js?v=1d0c85e3bf4a";
+import { createCathedralWindowGlassMaterial, createWatchGlassMaterial } from "./shaders.js?v=1d0c85e3bf4a";
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -1025,10 +1025,10 @@ export function buildTelegraphDetails(telegraphGroup, mats, hw) {
   const copperMat = new THREE.MeshStandardMaterial({ color: 0xc97b38, metalness: 0.88, roughness: 0.26 });
   for (const cz of [-0.055, 0.055]) {
     const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.12, 12), copperMat);
-    coil.position.set(0.16, 1.5, 0.14 + cz);
+    coil.position.set(0.06, 1.5, 0.14 + cz);
     telegraphGroup.add(coil);
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 12), mats.gold);
-    cap.position.set(0.16, 1.565, 0.14 + cz);
+    cap.position.set(0.06, 1.565, 0.14 + cz);
     telegraphGroup.add(cap);
   }
   const sparkMat = new THREE.MeshStandardMaterial({
@@ -1038,7 +1038,7 @@ export function buildTelegraphDetails(telegraphGroup, mats, hw) {
     roughness: 0.15,
   });
   const sparkBead = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), sparkMat);
-  sparkBead.position.set(-0.08, 1.49, 0.14);
+  sparkBead.position.set(-0.18, 1.49, 0.14);
   telegraphGroup.add(sparkBead);
 
   // D. Banker's Emerald-Glass Desk Lamp (front-left desk corner, well clear of Operator cat)
@@ -1601,7 +1601,7 @@ export function buildAirshipAndMothDetails(airshipGroup, gondola, aetherMoth, ma
   for (const [gx, ex] of [[-0.56, -0.95], [0.56, 0.95]]) {
     for (const gz of [-0.26, 0.26]) {
       const p0 = new THREE.Vector3(gx, 0.18, gz);
-      const p1 = new THREE.Vector3(ex, 0.92, gz * 1.45);
+      const p1 = new THREE.Vector3(ex, 1.20, gz * 1.45);
       const len = p0.distanceTo(p1);
       const diag = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, len, 5), mats.goldDark);
       diag.position.copy(p0).add(p1).multiplyScalar(0.5);

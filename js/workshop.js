@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=03af6521d724";
+import * as THREE from "../vendor/three-bundle.min.js?v=1d0c85e3bf4a";
 import {
   createAnalogGauge,
   createBannerTexture,
@@ -6,7 +6,7 @@ import {
   createBrushedMetalTextures,
   createCathedralWallTextures,
   createPlaqueTexture,
-} from "./textures.js?v=03af6521d724";
+} from "./textures.js?v=1d0c85e3bf4a";
 import {
   createBannerMaterial,
   createBorosilicateGlassMaterial,
@@ -17,7 +17,7 @@ import {
   createGodRayMaterial,
   createPlasmaCoreMaterial,
   createWatchGlassMaterial,
-} from "./shaders.js?v=03af6521d724";
+} from "./shaders.js?v=1d0c85e3bf4a";
 import {
   addGearDetail,
   buildAirshipAndMothDetails,
@@ -30,7 +30,7 @@ import {
   createHardwareCollector,
   createReactorBubbles,
   enhancePendantLanterns,
-} from "./workshop-details.js?v=03af6521d724";
+} from "./workshop-details.js?v=1d0c85e3bf4a";
 
 // Procedural HDR-style studio environment for crisp specular glints on obsidian & gold
 export function createWorkshopEnvMap(renderer) {
@@ -941,9 +941,9 @@ export function buildWorkshop(scene) {
   stool.add(stoolSeat);
   telegraphGroup.add(stool);
 
-  // Articulated Brass Telegraph Key (physically depresses in sync with Operator cat!)
+  // Articulated Brass Telegraph Key (physically depresses in exact 1:1 contact with Operator cat's IK paw!)
   const telegraphKeyGroup = new THREE.Group();
-  telegraphKeyGroup.position.set(0.02, 1.42, 0.14);
+  telegraphKeyGroup.position.set(-0.08, 1.42, 0.14);
   const keyBase = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.28), mats.obsidian);
   keyBase.position.y = 0.03;
   telegraphKeyGroup.add(keyBase);
@@ -1097,16 +1097,22 @@ export function buildWorkshop(scene) {
     wheel.position.set(0, 0.68, 0.72);
     bGroup.add(wheel);
 
-    // Side brass pressure valve stub on Boiler 1 aligned directly with the Ladder Engineer's wrench!
+    // Side brass pressure valve on a curved elbow pipe protruding cleanly from Boiler 1's front-left rib,
+    // facing the viewer (+Z) so the Ladder Engineer's wrench cranking action reads unmistakably!
     if (i === 0) {
-      const stub = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.32, 10), mats.obsidian);
-      stub.rotation.z = Math.PI / 2;
-      stub.position.set(-0.66, 2.26, 0.42);
-      bGroup.add(stub);
+      const valvePipeCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.56, 2.26, 0.34),
+        new THREE.Vector3(-0.78, 2.26, 0.50),
+        new THREE.Vector3(-0.78, 2.26, 0.68),
+      ]);
+      const valvePipe = new THREE.Mesh(new THREE.TubeGeometry(valvePipeCurve, 14, 0.055, 10, false), mats.goldDark);
+      bGroup.add(valvePipe);
+      const flange = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 8, 14), mats.gold);
+      flange.position.set(-0.78, 2.26, 0.66);
+      bGroup.add(flange);
 
-      const sideValve = createGearMesh(0.19, 6, 0.055, 0, mats.gold, mats.cyanGlow);
-      sideValve.rotation.y = Math.PI / 2;
-      sideValve.position.set(-0.82, 2.26, 0.42);
+      const sideValve = createGearMesh(0.21, 6, 0.055, 0, mats.gold, mats.cyanGlow);
+      sideValve.position.set(-0.78, 2.26, 0.72);
       bGroup.add(sideValve);
       boiler1SideValve = sideValve;
     }
@@ -1177,6 +1183,16 @@ export function buildWorkshop(scene) {
     ladderGroup.add(rung);
   }
   scene.add(ladderGroup);
+  ladderGroup.updateMatrixWorld(true);
+  // Exact world-space anchors on Rung #5 (feet) and rear rail at Rung #7 (support paw) for rock-steady Ladder Engineer IK
+  const rung5Y = (5 / 10 - 0.5) * ladderLen;
+  const rail7Y = (7.1 / 10 - 0.5) * ladderLen;
+  const ladderAnchors = {
+    rungCenter: new THREE.Vector3(0, rung5Y + 0.02, 0.02).applyMatrix4(ladderGroup.matrixWorld),
+    leftFoot: new THREE.Vector3(-0.02, rung5Y + 0.04, 0.08).applyMatrix4(ladderGroup.matrixWorld),
+    rightFoot: new THREE.Vector3(0.02, rung5Y + 0.04, -0.06).applyMatrix4(ladderGroup.matrixWorld),
+    supportHand: new THREE.Vector3(-0.24, rail7Y, -0.02).applyMatrix4(ladderGroup.matrixWorld),
+  };
   buildBoilerBankDetails(scene, boilerGroups, boilerXs, ladderGroup, ladderLen, mats, hw);
 
   // ---- 10. 3D AETHER CONDUIT PIPELINE NETWORK & CLICKABLE JUNCTIONS ----
@@ -1355,7 +1371,7 @@ export function buildWorkshop(scene) {
   airshipGroup.add(beacon);
 
   const gondola = new THREE.Group();
-  gondola.position.set(0.05, -1.42, 0);
+  gondola.position.set(0.05, -1.70, 0);
   const gHull = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.34, 0.58), mats.obsidian);
   gondola.add(gHull);
   const gTrim = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.055, 0.64), mats.gold);
@@ -1365,10 +1381,10 @@ export function buildWorkshop(scene) {
   gGlow.position.y = -0.04;
   gondola.add(gGlow);
 
-  // Suspension cables giving generous open-air clearance for the Aviator Pilot Dog
+  // Suspension cables giving generous open-air headroom below the ventral keel for the Aviator Pilot Dog
   for (const [cx, cz] of [[-0.48, 0.24], [-0.48, -0.24], [0.48, 0.24], [0.48, -0.24]]) {
-    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.94, 6), mats.goldDark);
-    cable.position.set(cx, 0.62, cz);
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1.22, 6), mats.goldDark);
+    cable.position.set(cx, 0.76, cz);
     gondola.add(cable);
   }
 
@@ -1385,17 +1401,17 @@ export function buildWorkshop(scene) {
   }
 
   // Dark obsidian pilot headrest & brass wind-arch behind gondola so pilot dog reads crisply against window sky!
-  const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 0.08), mats.obsidianDark);
+  const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.58, 0.08), mats.obsidianDark);
   backrest.position.set(0.05, 0.44, -0.26);
   gondola.add(backrest);
   const backRim = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.045, 0.1), mats.gold);
-  backRim.position.set(0.05, 0.76, -0.26);
+  backRim.position.set(0.05, 0.74, -0.26);
   gondola.add(backRim);
 
-  // Mount point for the Aviator Pilot Dog inside the open gondola (clean natural studio lighting, no glare light)
+  // Mount point for the Aviator Pilot Dog inside the open gondola (clean natural headroom clear of keel)
   const pilotMount = new THREE.Group();
-  pilotMount.position.set(-0.04, 0.16, 0.04);
-  pilotMount.scale.setScalar(1.26);
+  pilotMount.position.set(-0.04, 0.08, 0.04);
+  pilotMount.scale.setScalar(0.95);
   gondola.add(pilotMount);
   airshipGroup.add(gondola);
 
@@ -1606,9 +1622,12 @@ export function buildWorkshop(scene) {
       statusBulbs: telegraphExtra.statusBulbs,
       sparkMat: telegraphExtra.sparkMat,
       galvNeedle: telegraphExtra.galvNeedle,
+      knobWorldPos: new THREE.Vector3(-0.23, 1.56, 0.59),
     },
     boilers,
     boiler1SideValve,
+    boiler1SideValveWorldPos: new THREE.Vector3(4.47, 2.54, 0.12),
+    ladderAnchors,
     boilerBankLight,
     junctions,
     conduitTurbines: conduitExtra.flowTurbines,

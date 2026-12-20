@@ -1,5 +1,5 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=03af6521d724";
-import { createParticleSprite } from "./textures.js?v=03af6521d724";
+import * as THREE from "../vendor/three-bundle.min.js?v=1d0c85e3bf4a";
+import { createParticleSprite } from "./textures.js?v=1d0c85e3bf4a";
 
 function makeHeartGeometry() {
   const s = new THREE.Shape();

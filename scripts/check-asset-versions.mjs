@@ -43,6 +43,7 @@ try {
     'js/workshop.js',
     'js/workshop-details.js',
     'js/crew3d.js',
+    'js/crew-rig.js',
     'js/effects3d.js',
     'js/shaders.js',
     'js/textures.js',
