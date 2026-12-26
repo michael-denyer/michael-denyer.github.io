@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=d4086a21dadd";
+import * as THREE from "../vendor/three-bundle.min.js?v=c59c587707a9";
 import {
   barkEnvelope,
   blinkFactor,
@@ -6,14 +6,14 @@ import {
   earFlick,
   glance,
   morsePress,
-} from "./crew-animation.js?v=d4086a21dadd";
-import { createGait, smoothstep } from "./crew-gait.js?v=d4086a21dadd";
+} from "./crew-animation.js?v=c59c587707a9";
+import { createGait, smoothstep } from "./crew-gait.js?v=c59c587707a9";
 import {
   loadSkinnedAnimal,
   sampleCyclicKeyframes,
   solveTwoBoneIK,
   worldToLocalTarget,
-} from "./crew-rig.js?v=d4086a21dadd";
+} from "./crew-rig.js?v=c59c587707a9";
 
 const { clamp, lerp } = THREE.MathUtils;
 
@@ -543,7 +543,7 @@ async function createStoker(mats, meshUrl) {
   let cycle = 0.3;
   let tossed = false;
   let sinceBark = Infinity;
-  let wasWoofing = false;
+  let lastWoof = 0;
   let wagPhase = 0;
   shovelGroup.rotation.order = "YXZ";
 
@@ -551,8 +551,9 @@ async function createStoker(mats, meshUrl) {
     root,
     anchor: new THREE.Vector3(-5.95, 1.58, 0.28),
     update(tSec, dtSec, state, callbacks) {
-      if (state.woof && !wasWoofing) sinceBark = 0;
-      wasWoofing = state.woof;
+      // `woof` is falsy at rest and changes with every bark, so a second pet barks again
+      if (state.woof && state.woof !== lastWoof && sinceBark > 0.85) sinceBark = 0;
+      lastWoof = state.woof;
       sinceBark += dtSec;
       moods.update({ happy: state.woof, startle: state.startle }, dtSec);
       const { happy, startle, jolt } = moods;
@@ -845,7 +846,7 @@ async function createKitten(mats, meshUrl) {
 
   const moods = createMoods();
   const gaze = createGaze(b[3], b[4], { yaw: 1.0, pitch: 0.55, speed: 11 });
-  const yaw = createSpring(6.5, 1, Math.PI / 2);
+  const yaw = createSpring(6.5);
   const surge = createSpring(9);
   const swat = createSpring(11);
   let gait = null;
@@ -913,8 +914,12 @@ async function createKitten(mats, meshUrl) {
       moods.update(state, dtSec);
       const { happy, startle, jolt } = moods;
 
-      gait ??= createGait(homes, { x: xWorld, yaw: yaw.value, velocity });
-      yaw.step(dir >= 0 ? Math.PI / 2 : -Math.PI / 2, dtSec);
+      const facing = dir >= 0 ? Math.PI / 2 : -Math.PI / 2;
+      if (!gait) {
+        yaw.value = facing; // the chase may be running left by the time this mesh arrives
+        gait = createGait(homes, { x: xWorld, yaw: facing, velocity });
+      }
+      yaw.step(facing, dtSec);
       gait.step(dtSec, { x: xWorld, yaw: yaw.value, velocity, yawRate: yaw.velocity });
       turnRig.rotation.y = yaw.value;
       shadowTurn.rotation.y = yaw.value;
@@ -1453,12 +1458,12 @@ async function createPilot(mats, meshUrl) {
 
 // Resolve binary sculpted mesh URLs relative to js/crew3d.js (works from both / and /scripts/crew-preview.html!)
 const CREW_URLS = {
-  stoker: new URL("../assets/crew/stoker.bin?v=d4086a21dadd", import.meta.url).href,
-  operator: new URL("../assets/crew/operator.bin?v=d4086a21dadd", import.meta.url).href,
-  kitten: new URL("../assets/crew/kitten.bin?v=d4086a21dadd", import.meta.url).href,
-  engineer: new URL("../assets/crew/engineer.bin?v=d4086a21dadd", import.meta.url).href,
-  sleeper: new URL("../assets/crew/sleeper.bin?v=d4086a21dadd", import.meta.url).href,
-  pilot: new URL("../assets/crew/pilot.bin?v=d4086a21dadd", import.meta.url).href,
+  stoker: new URL("../assets/crew/stoker.bin?v=c59c587707a9", import.meta.url).href,
+  operator: new URL("../assets/crew/operator.bin?v=c59c587707a9", import.meta.url).href,
+  kitten: new URL("../assets/crew/kitten.bin?v=c59c587707a9", import.meta.url).href,
+  engineer: new URL("../assets/crew/engineer.bin?v=c59c587707a9", import.meta.url).href,
+  sleeper: new URL("../assets/crew/sleeper.bin?v=c59c587707a9", import.meta.url).href,
+  pilot: new URL("../assets/crew/pilot.bin?v=c59c587707a9", import.meta.url).href,
 };
 
 export async function buildCrew3D(scene, workshop) {

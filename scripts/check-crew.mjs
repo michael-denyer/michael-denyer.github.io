@@ -59,7 +59,7 @@ function stubBrowser() {
   };
 }
 
-async function buildStage() {
+async function buildStage(chase = newChase()) {
   stubBrowser();
   const scene = new THREE.Scene();
   const workshop = buildWorkshop(scene);
@@ -70,18 +70,17 @@ async function buildStage() {
       if (o.isSkinnedMesh) meshes[name] = o;
     });
   }
-  const chase = newChase();
   const moth = new THREE.Vector3();
   const stage = { meshes };
   let time = 0;
-  stage.step = (dt, { happy = false, startle = false, zoomie = false } = {}) => {
+  stage.step = (dt, { happy = false, startle = false, zoomie = false, woof = happy } = {}) => {
     time += dt;
     advanceChase(chase.gear, chase.kitten, dt * 1000, zoomie ? 216 : 90);
     workshop.airship.group.position.x += 0.72 * dt; // carries the pilot along
     const xWorld = trackToWorldX(chase.kitten.x);
     const mothX = trackToWorldX(chase.gear.x);
     moth.set(mothX, 0.62 + Math.exp(-(((mothX - xWorld) / 0.95) ** 2)) * 0.88, 2.06);
-    const state = { happy, startle, woof: happy, look: moth, attention: 0 };
+    const state = { happy, startle, woof, look: moth, attention: 0 };
     for (const name of ['stoker', 'operator', 'engineer', 'sleeper', 'pilot']) {
       crew[name].update(time, dt, state);
     }
@@ -188,6 +187,31 @@ function checkApron(stage) {
   }
 }
 
+// Petting the stoker again before the first pet wears off gets a second bark
+function checkBarks(stage) {
+  const jaw = stage.meshes.stoker.skeleton.bones[5];
+  const [first, second] = [1, 2].map((woof) => {
+    let widest = 0;
+    for (let i = 0; i < 72; i++) {
+      stage.step(FRAME, { woof });
+      widest = Math.max(widest, jaw.rotation.x);
+    }
+    return widest;
+  });
+  assert.ok(second > first * 0.9, `The second bark opens the jaw ${second.toFixed(2)}, the first ${first.toFixed(2)}`);
+}
+
+// The chase starts without the crew, so the kitten can arrive while it runs left
+async function checkLateArrival() {
+  const stage = await buildStage({
+    gear: { x: 808, dir: -1, min: 700, max: 1240 },
+    kitten: { x: 900, dir: -1, velocity: -90 },
+  });
+  stage.step(FRAME);
+  const [pelvis, head] = [0, 4].map((bone) => stage.meshes.kitten.skeleton.bones[bone].getWorldPosition(new THREE.Vector3()));
+  assert.ok(head.x < pelvis.x, 'A kitten that arrives running left faces left');
+}
+
 checkChase();
 checkSprings();
 const stage = await buildStage();
@@ -199,7 +223,9 @@ checkSnaps(stage, 'whistle', (i) => ({ startle: i % 223 < 100 }));
 checkSnaps(stage, 'everything at once', (i) => ({ happy: i % 211 < 90, startle: i % 149 < 70, zoomie: i % 317 < 200 }));
 checkPause(stage);
 checkApron(stage);
+checkBarks(stage);
+await checkLateArrival();
 console.log(
   `PASS: continuous chase; paws slide ${run.toFixed(2)} (run) and ${zoom.toFixed(2)} (zoomies) units a second; ` +
-    'no joint snaps; pause holds; apron covers'
+    'no joint snaps; pause holds; apron covers; barks repeat; late kitten faces its way'
 );

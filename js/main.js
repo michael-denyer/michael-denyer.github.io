@@ -1,11 +1,11 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=d4086a21dadd";
-import * as sfx from "./audio.js?v=d4086a21dadd";
-import { fallback, fetchLive } from "./data.js?v=d4086a21dadd";
-import { advanceChase, damp } from "./crew-animation.js?v=d4086a21dadd";
-import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=d4086a21dadd";
-import { buildCrew3D } from "./crew3d.js?v=d4086a21dadd";
-import { createEffects3D } from "./effects3d.js?v=d4086a21dadd";
-import { createSplitFlap } from "./split-flap.js?v=d4086a21dadd";
+import * as THREE from "../vendor/three-bundle.min.js?v=c59c587707a9";
+import * as sfx from "./audio.js?v=c59c587707a9";
+import { fallback, fetchLive } from "./data.js?v=c59c587707a9";
+import { advanceChase, damp } from "./crew-animation.js?v=c59c587707a9";
+import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=c59c587707a9";
+import { buildCrew3D } from "./crew3d.js?v=c59c587707a9";
+import { createEffects3D } from "./effects3d.js?v=c59c587707a9";
+import { createSplitFlap } from "./split-flap.js?v=c59c587707a9";
 
 const canvas = document.getElementById("scene");
 const hudLayer = document.getElementById("hud-layer");
@@ -245,10 +245,14 @@ function trackPointer(e) {
 canvas.addEventListener("pointermove", (e) => {
   if (drag && !e.isPrimary) return;
   trackPointer(e);
+  if (drag && e.buttons === 0) drag = null; // released where the page could not see it, as under a context menu
   if (drag) {
     const dx = e.clientX - drag.fromX;
     drag.moved ||= Math.abs(dx) > 8;
-    if (drag.moved) roomSlider.value = drag.fromValue - (dx * SLIDER_REACH) / panPixels;
+    if (drag.moved) {
+      roomSlider.value = (drag.fromValue - (dx * SLIDER_REACH) / panPixels).toFixed(1);
+      tooltipEl.style.opacity = "0";
+    }
     requestFrame();
     return;
   }
@@ -269,7 +273,8 @@ canvas.addEventListener("pointerleave", () => {
 });
 
 function trigger(info) {
-  if (!info) return;
+  // The moth pets the kitten, and it can be clicked before the crew has loaded
+  if (!info || (info.act === "pet" && !crew)) return;
   if (info.act === "pet") {
     if (info.id === "sleeper") {
       fx.pets.set("sleeper", nowMs + 2800);
@@ -357,7 +362,7 @@ let drag = null;
 canvas.addEventListener("pointerdown", (e) => {
   trackPointer(e);
   if (panRange > 0) {
-    if (!e.isPrimary) return;
+    if (!e.isPrimary || e.button !== 0) return;
     drag = { fromX: e.clientX, fromValue: Number(roomSlider.value), moved: false };
     canvas.setPointerCapture(e.pointerId);
   } else {
@@ -367,8 +372,9 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 canvas.addEventListener("pointerup", (e) => {
   if (!drag || !e.isPrimary) return;
-  if (!drag.moved) trigger(findInteractive(e.clientX, e.clientY));
+  const tapped = !drag.moved;
   drag = null;
+  if (tapped) trigger(findInteractive(e.clientX, e.clientY));
   requestFrame();
 });
 canvas.addEventListener("pointercancel", () => {
@@ -452,7 +458,7 @@ function updateCrew(tSec, dtSec, { startle, telegraphBoost, kittenX }) {
     : { startle, look: pointerWorld, attention };
   const petted = (id) => (fx.pets.get(id) ?? 0) > nowMs;
 
-  crew.stoker.update(tSec, dtSec, { ...sight, woof: fx.woof > nowMs }, crewCallbacks);
+  crew.stoker.update(tSec, dtSec, { ...sight, woof: fx.woof > nowMs ? fx.woof : 0 }, crewCallbacks);
   crew.operator.update(tSec, dtSec, { ...sight, happy: petted("operator"), telegraphBoost }, crewCallbacks);
   crew.kitten.update(tSec, dtSec, {
     ...sight,
