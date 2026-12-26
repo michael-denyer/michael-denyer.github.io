@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=1d0c85e3bf4a";
+import * as THREE from "../vendor/three-bundle.min.js?v=408023c18ce7";
 
 // Shared tileable micro-fur height bump map for plush velvet coat shading across all sculpted SkinnedMeshes
 let sharedFurBump = null;
@@ -187,7 +187,7 @@ export function solveTwoBoneIK(upperBone, lowerBone, uRestVec, lRestVec, targetP
  * Convert a world-space target point directly into `parentObj`'s local coordinate frame.
  */
 export function worldToLocalTarget(parentObj, worldPoint, out = new THREE.Vector3()) {
-  parentObj.updateMatrixWorld(true);
+  parentObj.updateWorldMatrix(true, false);
   return out.copy(worldPoint).applyMatrix4(parentObj.matrixWorld.clone().invert());
 }
 

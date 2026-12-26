@@ -1,11 +1,11 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=1d0c85e3bf4a";
-import * as sfx from "./audio.js?v=1d0c85e3bf4a";
-import { fallback, fetchLive } from "./data.js?v=1d0c85e3bf4a";
-import { advanceChase, damp } from "./crew-animation.js?v=1d0c85e3bf4a";
-import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=1d0c85e3bf4a";
-import { buildCrew3D } from "./crew3d.js?v=1d0c85e3bf4a";
-import { createEffects3D } from "./effects3d.js?v=1d0c85e3bf4a";
-import { createSplitFlap } from "./split-flap.js?v=1d0c85e3bf4a";
+import * as THREE from "../vendor/three-bundle.min.js?v=408023c18ce7";
+import * as sfx from "./audio.js?v=408023c18ce7";
+import { fallback, fetchLive } from "./data.js?v=408023c18ce7";
+import { advanceChase, damp } from "./crew-animation.js?v=408023c18ce7";
+import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=408023c18ce7";
+import { buildCrew3D } from "./crew3d.js?v=408023c18ce7";
+import { createEffects3D } from "./effects3d.js?v=408023c18ce7";
+import { createSplitFlap } from "./split-flap.js?v=408023c18ce7";
 
 const canvas = document.getElementById("scene");
 const hudLayer = document.getElementById("hud-layer");
@@ -204,12 +204,16 @@ let lastRealTime = performance.now();
 
 // Track coordinates stay in exact check-crew.mjs units [700..1240], mapped cleanly to 3D stage [-2.8..+2.8]
 const runaway = { x: 760, dir: 1, min: 700, max: 1240 };
-const chasingKitten = { x: 668, dir: 1, velocity: 90, distance: 0 };
-const trackToWorldX = (x) => ((x - 970) / 270) * 2.8;
+const chasingKitten = { x: 668, dir: 1, velocity: 90 };
+const WORLD_PER_TRACK = 2.8 / 270;
+const trackToWorldX = (x) => (x - 970) * WORLD_PER_TRACK;
 const mothPos = new THREE.Vector3(0, 0.72, 2.02);
 let prevMothY = 0.72;
 
-const pointer = { nx: 0, ny: 0, clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 };
+const pointer = { nx: 0, ny: 0, movedAt: -Infinity };
+// Where the crew looks: the pointer, projected onto a plane just in front of them, until it rests
+const pointerWorld = new THREE.Vector3();
+let attention = 0;
 const camPar = { x: 0, y: 0 };
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
@@ -225,11 +229,14 @@ function findInteractive(clientX, clientY) {
   return null;
 }
 
-canvas.addEventListener("pointermove", (e) => {
+function trackPointer(e) {
   pointer.nx = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.ny = (e.clientY / window.innerHeight) * 2 - 1;
-  pointer.clientX = e.clientX;
-  pointer.clientY = e.clientY;
+  pointer.movedAt = nowMs;
+}
+
+canvas.addEventListener("pointermove", (e) => {
+  trackPointer(e);
   hoveredInfo = findInteractive(e.clientX, e.clientY);
   canvas.style.cursor = hoveredInfo ? "pointer" : "default";
   if (hoveredInfo && window.innerWidth > 720) {
@@ -330,8 +337,7 @@ function trigger(info) {
 }
 
 canvas.addEventListener("pointerdown", (e) => {
-  pointer.nx = (e.clientX / window.innerWidth) * 2 - 1;
-  pointer.ny = (e.clientY / window.innerHeight) * 2 - 1;
+  trackPointer(e);
   const info = findInteractive(e.clientX, e.clientY);
   if (info) {
     trigger(info);
@@ -390,6 +396,11 @@ const crewCallbacks = {
   },
   setSideValveAngle(angle) {
     if (workshop.boiler1SideValve) workshop.boiler1SideValve.rotation.z = angle;
+  },
+  onSnore() {
+    // Captions are clamped to the screen, so a sleeper out of view must not caption empty sky
+    if (Math.abs(crew.sleeper.anchor.clone().project(camera).x) > 1) return;
+    effects.speak(crew.sleeper.anchor.clone().add(new THREE.Vector3(0.3, -0.05, 0)), "z z", "snore");
   },
 };
 
@@ -469,47 +480,35 @@ function frame(realTime) {
 
   // Update All Six Articulated 3D Animals
   const whistleActive = fx.whistle > nowMs;
-  const lookX = pointer.nx;
-  const lookY = pointer.ny;
+  attention = damp(attention, nowMs - pointer.movedAt < 2600 ? 1 : 0, 4, dtSec);
+  if (!motionPaused) {
+    pointerWorld.set(pointer.nx, -pointer.ny, 0.5).unproject(camera).sub(camera.position);
+    pointerWorld.multiplyScalar((3 - camera.position.z) / pointerWorld.z).add(camera.position);
+  }
+  // The whistle outranks the pointer: everyone turns to the noise
+  const sight = whistleActive
+    ? { startle: true, look: workshop.whistle.ventPos, attention: 1 }
+    : { startle: false, look: pointerWorld, attention };
 
-  crew.stoker.update(tSec, dtSec, { woof: fx.woof > nowMs, startle: whistleActive, lookX, lookY }, crewCallbacks);
+  crew.stoker.update(tSec, dtSec, { ...sight, woof: fx.woof > nowMs }, crewCallbacks);
   crew.operator.update(
     tSec,
     dtSec,
-    { happy: (fx.pets.get("operator") ?? 0) > nowMs, startle: whistleActive, telegraphBoost: telegraphBoost > 0, lookX, lookY },
+    { ...sight, happy: (fx.pets.get("operator") ?? 0) > nowMs, telegraphBoost: telegraphBoost > 0 },
     crewCallbacks
   );
   crew.kitten.update(tSec, dtSec, {
+    ...sight,
     xWorld: kittenX,
     dir: chasingKitten.dir,
-    distance: chasingKitten.distance,
-    velocity: chasingKitten.velocity,
+    velocity: chasingKitten.velocity * WORLD_PER_TRACK,
     happy: (fx.pets.get("kitten") ?? 0) > nowMs,
     zoomie: fx.zoomie > nowMs,
-    startle: whistleActive,
     mothPos,
   });
-  crew.engineer.update(
-    tSec,
-    dtSec,
-    {
-      happy: (fx.pets.get("ladder") ?? 0) > nowMs,
-      startle: whistleActive,
-      lookX,
-      lookY,
-    },
-    crewCallbacks
-  );
-  crew.sleeper.update(tSec, dtSec, {
-    happy: (fx.pets.get("sleeper") ?? 0) > nowMs,
-    startle: whistleActive,
-  });
-  crew.pilot.update(tSec, dtSec, {
-    happy: fx.airshipHappy > nowMs,
-    startle: whistleActive,
-    lookX,
-    lookY,
-  });
+  crew.engineer.update(tSec, dtSec, { ...sight, happy: (fx.pets.get("ladder") ?? 0) > nowMs }, crewCallbacks);
+  crew.sleeper.update(tSec, dtSec, { ...sight, happy: (fx.pets.get("sleeper") ?? 0) > nowMs }, crewCallbacks);
+  crew.pilot.update(tSec, dtSec, { ...sight, happy: fx.airshipHappy > nowMs });
 
   // Update 3D GPU Particles, Acoustic Ripples, Parachutes & Editorial Sound Captions
   effects.update(tSec, dtSec, camera, window.innerWidth, window.innerHeight, {

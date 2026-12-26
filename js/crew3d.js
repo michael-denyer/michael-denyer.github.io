@@ -1,11 +1,21 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=1d0c85e3bf4a";
-import { blinkFactor, damp, morsePress } from "./crew-animation.js?v=1d0c85e3bf4a";
+import * as THREE from "../vendor/three-bundle.min.js?v=408023c18ce7";
+import {
+  barkEnvelope,
+  blinkFactor,
+  createSpring,
+  earFlick,
+  glance,
+  morsePress,
+} from "./crew-animation.js?v=408023c18ce7";
+import { createGait, smoothstep } from "./crew-gait.js?v=408023c18ce7";
 import {
   loadSkinnedAnimal,
   sampleCyclicKeyframes,
   solveTwoBoneIK,
   worldToLocalTarget,
-} from "./crew-rig.js?v=1d0c85e3bf4a";
+} from "./crew-rig.js?v=408023c18ce7";
+
+const { clamp, lerp } = THREE.MathUtils;
 
 function tagInteractive(root, info) {
   root.traverse((obj) => {
@@ -13,16 +23,27 @@ function tagInteractive(root, info) {
   });
 }
 
-// Expressive stylized eye nestled inside carved SDF orbital sockets, with matte lids that seal fully shut
-function makeEye(irisHex, scale = 1, verticalPupil = true, lidHex = 0x202736) {
+// Lid positions as the height of each rim, in radians above the pupil
+const LIDS = {
+  open: [0.86, -0.92],
+  wide: [1.3, -1.25],
+  shut: [-0.42, -0.46], // rims meet low: a sleeping "u"
+  smile: [0.5, 0.46], // rims meet high: a contented "n"
+};
+
+// Stylized eye for the carved orbital sockets. The ball turns with the gaze; the lids are two
+// half-shells in the coat's own material whose dark rims draw the lash line when they meet.
+function makeEye(irisHex, scale, slitPupil, lidMat) {
   const group = new THREE.Group();
+  const ball = new THREE.Group();
+  group.add(ball);
   const r = 0.068 * scale;
 
   const sclera = new THREE.Mesh(
     new THREE.SphereGeometry(r, 18, 14),
     new THREE.MeshStandardMaterial({ color: 0xf6f9ff, roughness: 0.12, metalness: 0.04 })
   );
-  group.add(sclera);
+  ball.add(sclera);
 
   const limbal = new THREE.Mesh(
     new THREE.SphereGeometry(r * 0.8, 16, 12),
@@ -30,7 +51,7 @@ function makeEye(irisHex, scale = 1, verticalPupil = true, lidHex = 0x202736) {
   );
   limbal.scale.set(0.96, 0.99, 0.36);
   limbal.position.z = r * 0.71;
-  group.add(limbal);
+  ball.add(limbal);
 
   const iris = new THREE.Mesh(
     new THREE.SphereGeometry(r * 0.75, 16, 12),
@@ -44,15 +65,14 @@ function makeEye(irisHex, scale = 1, verticalPupil = true, lidHex = 0x202736) {
   );
   iris.scale.set(0.95, 0.98, 0.42);
   iris.position.z = r * 0.73;
-  group.add(iris);
+  ball.add(iris);
 
   const pupil = new THREE.Mesh(
     new THREE.SphereGeometry(r * 0.45, 14, 12),
     new THREE.MeshStandardMaterial({ color: 0x04070d, roughness: 0.04 })
   );
-  pupil.scale.set(verticalPupil ? 0.52 : 0.84, 0.92, 0.25);
   pupil.position.z = r * 0.97;
-  group.add(pupil);
+  ball.add(pupil);
 
   const cornea = new THREE.Mesh(
     new THREE.SphereGeometry(r * 1.05, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
@@ -69,65 +89,111 @@ function makeEye(irisHex, scale = 1, verticalPupil = true, lidHex = 0x202736) {
   cornea.rotation.x = Math.PI / 2;
   group.add(cornea);
 
+  // Catchlights stay put while the ball turns, and lie flat on it so the lids cover them
   const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const glintBig = new THREE.Mesh(new THREE.SphereGeometry(r * 0.19, 8, 8), glintMat);
-  glintBig.position.set(r * 0.25, r * 0.27, r * 1.08);
-  group.add(glintBig);
-  const glintSmall = new THREE.Mesh(new THREE.SphereGeometry(r * 0.09, 6, 6), glintMat);
-  glintSmall.position.set(-r * 0.2, -r * 0.18, r * 1.06);
-  group.add(glintSmall);
+  for (const [size, x, y, z] of [[0.19, 0.27, 0.29, 0.98], [0.09, -0.22, -0.2, 1.02]]) {
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(r * size, 8, 8), glintMat);
+    glint.scale.z = 0.25;
+    glint.position.set(r * x, r * y, r * z);
+    glint.lookAt(glint.position.clone().multiplyScalar(2));
+    group.add(glint);
+  }
 
-  const lidMat = new THREE.MeshStandardMaterial({ color: lidHex, roughness: 0.88, metalness: 0.0 });
-  const upperLid = new THREE.Mesh(
-    new THREE.SphereGeometry(r * 1.14, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    lidMat
-  );
-  const lashRim = new THREE.Mesh(
-    new THREE.TorusGeometry(r * 1.13, r * 0.048, 6, 18, Math.PI),
-    new THREE.MeshStandardMaterial({ color: 0x090d14, roughness: 0.65 })
-  );
-  lashRim.rotation.x = Math.PI / 2;
-  lashRim.position.y = -r * 0.21;
-  upperLid.add(lashRim);
-  upperLid.rotation.x = -Math.PI * 0.56;
-  group.add(upperLid);
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x090d14, roughness: 0.65 });
+  const [upperLid, lowerLid] = [0, Math.PI / 2].map((thetaStart) => {
+    const lid = new THREE.Mesh(
+      new THREE.SphereGeometry(r * 1.14, 16, 8, 0, Math.PI * 2, thetaStart, Math.PI / 2),
+      lidMat
+    );
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 1.13, r * 0.055, 6, 18, Math.PI), rimMat);
+    rim.rotation.x = Math.PI / 2;
+    lid.add(rim);
+    group.add(lid);
+    return lid;
+  });
 
-  const lowerLid = new THREE.Mesh(
-    new THREE.SphereGeometry(r * 1.13, 14, 10, 0, Math.PI * 2, Math.PI * 0.46, Math.PI * 0.54),
-    lidMat
-  );
-  lowerLid.rotation.x = Math.PI * 0.56;
-  group.add(lowerLid);
-
-  return { group, upperLid, lowerLid, lidMat, glints: [glintBig, glintSmall, cornea] };
+  return { group, ball, pupil, slitPupil, upperLid, lowerLid };
 }
 
-function setEyeState(eyes, blink, happy, startle, sleepy = 0) {
+// Coat-matched lid material: the same sheen as the fur, or closed eyes read as dark patches
+function makeLidMaterial(color, rig) {
+  const { sheen, sheenRoughness, sheenColor, roughness } = rig.mesh.material;
+  return new THREE.MeshPhysicalMaterial({ color, roughness, sheen, sheenRoughness, sheenColor });
+}
+
+function poseEyes(eyes, { blink = 0, smile = 0, wide = 0, gazeX = 0, gazeY = 0 }) {
+  const lid = (i) => {
+    const relaxed = lerp(lerp(LIDS.open[i], LIDS.wide[i], wide), LIDS.smile[i], smile);
+    return lerp(relaxed, LIDS.shut[i], blink * (1 - smile));
+  };
+  const upper = lid(0);
+  const lower = lid(1);
   for (const eye of eyes) {
-    const closeAmt = Math.min(1, Math.max(blink, sleepy));
-    const showShine = startle || (!happy && closeAmt < 0.72);
-    for (const g of eye.glints) g.visible = showShine;
-    if (happy) {
-      eye.upperLid.rotation.x = -0.32;
-      eye.lowerLid.rotation.x = 0.22;
-    } else if (startle) {
-      eye.upperLid.rotation.x = -Math.PI * 0.62;
-      eye.lowerLid.rotation.x = Math.PI * 0.62;
-    } else {
-      eye.upperLid.rotation.x = -Math.PI * 0.56 + closeAmt * (Math.PI * 0.56 + 0.18);
-      eye.lowerLid.rotation.x = Math.PI * 0.56 - closeAmt * (Math.PI * 0.56 + 0.14);
-    }
+    eye.upperLid.rotation.x = -upper;
+    eye.lowerLid.rotation.x = -lower;
+    eye.ball.rotation.set(gazeY, gazeX, 0);
+    const width = eye.slitPupil ? 0.52 : 0.84;
+    eye.pupil.scale.set(lerp(width, 1.1, wide), lerp(0.92, 1.1, wide), 0.25);
   }
 }
 
-function attachCatFaceDetails(headBone, headOrigin, sc, irisHex, lidHex, noseHex = 0xe88ca5) {
+// Smoothed 0..1 weights for the reactions. `jolt` is the first flinch of a startle, gone in half a second.
+function createMoods() {
+  const happy = createSpring(9);
+  const alarm = createSpring(20, 0.6);
+  const settle = createSpring(6);
+  return {
+    happy: 0,
+    startle: 0,
+    jolt: 0,
+    update(state, dtSec) {
+      this.happy = clamp(happy.step(state.happy ? 1 : 0, dtSec), 0, 1);
+      this.startle = clamp(alarm.step(state.startle ? 1 : 0, dtSec), 0, 1.2);
+      this.jolt = Math.max(0, this.startle - settle.step(state.startle ? 1 : 0, dtSec));
+    },
+  };
+}
+
+// Shares a look between eyes, head and neck: the eyes jump to the target and the head catches up
+function createGaze(neck, head, { yaw: maxYaw = 0.85, pitch: maxPitch = 0.45, speed = 7 } = {}) {
+  neck.rotation.order = "YXZ";
+  head.rotation.order = "YXZ";
+  const yaw = createSpring(speed);
+  const pitch = createSpring(speed);
+  const local = new THREE.Vector3();
+  return {
+    eyes: { gazeX: 0, gazeY: 0 },
+    // `restYaw`/`restPitch` come from the animal's own task; `point` is a world position to attend to
+    update(dtSec, restYaw, restPitch, point, attention = 0) {
+      let wantYaw = restYaw;
+      let wantPitch = restPitch;
+      if (point && attention > 0) {
+        worldToLocalTarget(neck.parent, point, local).sub(neck.position);
+        const aimYaw = Math.atan2(local.x, local.z);
+        const aimPitch = -Math.atan2(local.y, Math.hypot(local.x, local.z));
+        // Nobody looks at what is behind them
+        const w = attention * smoothstep(2.4, 1.5, Math.abs(aimYaw));
+        wantYaw = lerp(restYaw, aimYaw, w);
+        wantPitch = lerp(restPitch, aimPitch, w);
+      }
+      yaw.step(clamp(wantYaw, -maxYaw, maxYaw), dtSec);
+      pitch.step(clamp(wantPitch, -maxPitch, maxPitch), dtSec);
+      neck.rotation.set(pitch.value * 0.35, yaw.value * 0.35, 0);
+      head.rotation.set(pitch.value * 0.65, yaw.value * 0.65, 0);
+      this.eyes.gazeX = clamp(wantYaw - yaw.value, -0.45, 0.45);
+      this.eyes.gazeY = clamp(wantPitch - pitch.value, -0.35, 0.35);
+    },
+  };
+}
+
+function attachCatFaceDetails(headBone, headOrigin, sc, irisHex, lidMat, noseHex = 0xe88ca5) {
   const face = new THREE.Group();
   face.position.copy(headOrigin);
   headBone.add(face);
 
   const eyes = [];
   for (const side of [-1, 1]) {
-    const eye = makeEye(irisHex, sc * 0.88, true, lidHex);
+    const eye = makeEye(irisHex, sc * 0.88, true, lidMat);
     eye.group.position.set(side * 0.095 * sc, 0.036 * sc, 0.162 * sc);
     eye.group.rotation.y = side * 0.22;
     face.add(eye.group);
@@ -163,14 +229,49 @@ function attachCatFaceDetails(headBone, headOrigin, sc, irisHex, lidHex, noseHex
   return { face, eyes };
 }
 
-function buildGoggles(goldMat, lensMat, scale = 1) {
+// Measures the sculpted head along a tilted band and returns its radius at any angle (0 = brow),
+// so a strap lies on the fur instead of cutting through it
+function headBand(rig, headIndex, bandY, tilt) {
+  const BINS = 24;
+  const { position, skinIndex, skinWeight } = rig.mesh.geometry.attributes;
+  const origin = rig.restPos[headIndex];
+  const cos = Math.cos(tilt);
+  const sin = Math.sin(tilt);
+  const radii = new Array(BINS).fill(0);
+  for (let i = 0; i < position.count; i++) {
+    let onHead = false;
+    for (let k = 0; k < 4; k++) {
+      if (skinIndex.getComponent(i, k) === headIndex && skinWeight.getComponent(i, k) > 0.5) onHead = true;
+    }
+    if (!onHead) continue;
+    const x = position.getX(i) - origin.x;
+    const y = position.getY(i) - origin.y - bandY;
+    const z = position.getZ(i) - origin.z;
+    if (Math.abs(y * cos + z * sin) > 0.025) continue;
+    const bz = z * cos - y * sin;
+    const bin = (Math.round((Math.atan2(x, bz) / (Math.PI * 2)) * BINS) + BINS) % BINS;
+    radii[bin] = Math.max(radii[bin], Math.hypot(x, bz));
+  }
+  const fallback = Math.max(...radii);
+  const filled = radii.map((r) => r || fallback);
+  return (angle) => {
+    const u = ((angle / (Math.PI * 2)) * BINS + BINS) % BINS;
+    const i = Math.floor(u);
+    return lerp(filled[i], filled[(i + 1) % BINS], u - i);
+  };
+}
+
+function buildGoggles(goldMat, lensMat, scale, radiusAt) {
   const g = new THREE.Group();
+  const strapPoints = Array.from({ length: 24 }, (_, i) => {
+    const a = (i / 24) * Math.PI * 2;
+    const r = radiusAt(a) + 0.006;
+    return new THREE.Vector3(Math.sin(a) * r, 0, Math.cos(a) * r);
+  });
   const strap = new THREE.Mesh(
-    new THREE.TorusGeometry(0.198 * scale, 0.018 * scale, 8, 24),
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(strapPoints, true), 64, 0.016 * scale, 6, true),
     new THREE.MeshStandardMaterial({ color: 0x161d29, roughness: 0.65 })
   );
-  strap.rotation.x = Math.PI / 2;
-  strap.position.z = -0.005 * scale;
   g.add(strap);
 
   const glassDomeMat = new THREE.MeshPhysicalMaterial({
@@ -183,22 +284,28 @@ function buildGoggles(goldMat, lensMat, scale = 1) {
     depthWrite: false,
   });
 
+  // Each eyecup sits on the strap at its own angle, facing outward
+  const spread = Math.asin(Math.min(0.9, (0.088 * scale) / radiusAt(0)));
   for (const side of [-1, 1]) {
+    const cupMount = new THREE.Group();
+    const angle = side * spread;
+    const r = radiusAt(angle);
+    cupMount.position.set(Math.sin(angle) * r, 0, Math.cos(angle) * r);
+    cupMount.rotation.y = angle * 0.6;
+    g.add(cupMount);
+
     const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.068 * scale, 0.072 * scale, 0.042 * scale, 16, 1, true), goldMat);
     cup.rotation.x = Math.PI / 2;
-    cup.rotation.z = -side * 0.18;
-    cup.position.set(side * 0.088 * scale, 0, 0.19 * scale);
-    g.add(cup);
+    cup.position.z = 0.012 * scale;
+    cupMount.add(cup);
 
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.066 * scale, 0.015 * scale, 10, 20), goldMat);
-    rim.position.set(side * 0.088 * scale, 0, 0.208 * scale);
-    rim.rotation.y = side * 0.18;
-    g.add(rim);
+    rim.position.z = 0.03 * scale;
+    cupMount.add(rim);
 
     const lens = new THREE.Mesh(new THREE.CircleGeometry(0.055 * scale, 16), lensMat);
-    lens.position.set(side * 0.088 * scale, 0, 0.21 * scale);
-    lens.rotation.y = side * 0.18;
-    g.add(lens);
+    lens.position.z = 0.032 * scale;
+    cupMount.add(lens);
 
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(0.057 * scale, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.45),
@@ -206,23 +313,22 @@ function buildGoggles(goldMat, lensMat, scale = 1) {
     );
     dome.scale.set(1, 1, 0.55);
     dome.rotation.x = Math.PI / 2;
-    dome.rotation.z = -side * 0.18;
-    dome.position.set(side * 0.088 * scale, 0, 0.208 * scale);
-    g.add(dome);
+    dome.position.z = 0.03 * scale;
+    cupMount.add(dome);
   }
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.058 * scale, 0.018 * scale, 0.018 * scale), goldMat);
-  bridge.position.set(0, 0, 0.218 * scale);
+  bridge.position.set(0, 0, radiusAt(0) + 0.022 * scale);
   g.add(bridge);
   return g;
 }
 
-// Smooth sinusoidal tail wave across a chain of THREE.Bone joints
-function waveTailBones(tailBones, tSec, freq, ampY, ampX, basePitch = 0) {
+// Travelling wave down a tail. Callers integrate `phase`, so changing speed never jumps the wave.
+function waveTail(tailBones, phase, ampY, ampX, basePitch = 0) {
   for (let i = 0; i < tailBones.length; i++) {
     const lag = i * 0.65;
     const gain = 0.55 + i * 0.26;
-    tailBones[i].rotation.y = Math.sin(tSec * freq - lag) * ampY * gain;
-    tailBones[i].rotation.x = (i === 0 ? basePitch : 0) + Math.cos(tSec * freq * 0.72 - lag) * ampX * gain;
+    tailBones[i].rotation.y = Math.sin(phase - lag) * ampY * gain;
+    tailBones[i].rotation.x = (i === 0 ? basePitch : 0) + Math.cos(phase * 0.72 - lag) * ampX * gain;
   }
 }
 
@@ -239,9 +345,10 @@ async function createStoker(mats, meshUrl) {
   //        8:l_sh, 9:l_el, 10:r_sh, 11:r_el, 12:l_hip, 13:l_knee, 14:r_hip, 15:r_knee, 16:tail
 
   // Head attachments (head bone sits at model (0, 1.04, 0.09))
+  const lidMat = makeLidMaterial(0xb07a48, rig);
   const eyes = [];
   for (const side of [-1, 1]) {
-    const eye = makeEye(0xffb442, 0.94, false, 0x8a5832);
+    const eye = makeEye(0xffb442, 0.94, false, lidMat);
     eye.group.position.set(side * 0.115, 0.065, 0.175);
     eye.group.rotation.y = side * 0.22;
     b[4].add(eye.group);
@@ -385,110 +492,123 @@ async function createStoker(mats, meshUrl) {
   const lLowerRest = new THREE.Vector3(-0.07, -0.16, 0.11);
   const rUpperRest = new THREE.Vector3(0.12, -0.16, 0.08);
   const rLowerRest = new THREE.Vector3(0.07, -0.16, 0.11);
-  const lThighRest = new THREE.Vector3(-0.01, -0.17, 0.01);
-  const lShinRest = new THREE.Vector3(0.0, -0.15, 0.06);
-  const rThighRest = new THREE.Vector3(0.01, -0.17, 0.01);
-  const rShinRest = new THREE.Vector3(0.0, -0.15, 0.06);
-
-  const lFootFloor = new THREE.Vector3(-0.17, 0.04, 0.08);
-  const rFootFloor = new THREE.Vector3(0.17, 0.04, 0.08);
-  const tmpW = new THREE.Vector3();
-  const tmpL = new THREE.Vector3();
   const lArmPole = new THREE.Vector3(-0.65, -0.55, -0.52);
   const rArmPole = new THREE.Vector3(0.65, -0.55, -0.52);
-  const kneePole = new THREE.Vector3(0, 0.15, 1.0);
+  const tmpW = new THREE.Vector3();
+  const tmpL = new THREE.Vector3();
 
-  // 100-frame collision-verified keyframes in yawFrame (root = (-5.95, 0, 0.28)):
+  // Each foot steps round on its own beat as the hips swing between bunker and firebox
+  const legs = [
+    { hip: b[12], knee: b[13], side: -1, toFire: [0.32, 0.44], toCoal: [0.86, 0.97] },
+    { hip: b[14], knee: b[15], side: 1, toFire: [0.42, 0.55], toCoal: [0.76, 0.87] },
+  ].map((leg) => ({
+    ...leg,
+    thighRest: new THREE.Vector3(leg.side * 0.01, -0.17, 0.01),
+    shinRest: new THREE.Vector3(0, -0.15, 0.06),
+    pole: new THREE.Vector3(),
+  }));
+  const COAL_STANCE = 0.14;
+  const FIRE_STANCE = -0.5;
+
+  // Keyframes in yawFrame (root = (-5.95, 0, 0.28)):
   // [pelvisX, crouch, bodyYaw, spinePitch, shLocalX, shLocalY, shLocalZ, shRelYaw, shPitch, shRoll, headYaw]
   const shovelKeys = [
-    // 0.00: Approach high OVER Coal Bunker rim (blade Y=0.58 >> rim 0.24!)
+    // Approach high over the coal bunker rim (blade y 0.58, rim 0.24)
     { t: 0.00, v: [0.06, 0.02, 0.36, 0.08, 0.04, 0.58, 0.38, 1.04, 0.04, 0.00, 0.28] },
-    // 0.16: Dip strictly TOP-DOWN into coal mound (-5.23, 0.37, 0.64) (+0.13m above metal bucket wall!)
-    { t: 0.16, v: [0.08, 0.07, 0.42, 0.20, 0.06, 0.49, 0.38, 1.06, 0.26, -0.04, 0.32] },
-    // 0.30: Lift coal straight UP clear of bunker before turning left
-    { t: 0.30, v: [0.05, 0.03, 0.26, 0.10, 0.04, 0.61, 0.38, 1.00, -0.08, 0.06, 0.22] },
-    // 0.48: Smooth level carry across FRONT of apron (r >= 0.28m, zero torso clip!)
+    // Dip top-down into the coal, knees bent behind the push
+    { t: 0.16, v: [0.09, 0.09, 0.42, 0.24, 0.06, 0.48, 0.38, 1.06, 0.28, -0.04, 0.32] },
+    // Lift straight up, clear of the bunker, before turning
+    { t: 0.30, v: [0.04, 0.02, 0.26, 0.08, 0.04, 0.61, 0.38, 1.00, -0.10, 0.06, 0.22] },
+    // Level carry across the front of the apron
     { t: 0.48, v: [-0.02, 0.03, -0.66, 0.08, 0.04, 0.64, 0.38, 0.96, -0.08, 0.04, 0.18] },
-    // 0.64: Arrive cleanly in front of Firebox No. 1 mouth (-6.62, 0.84, 0.74) & toss coal into flames!
-    { t: 0.64, v: [-0.08, 0.00, -1.46, 0.10, 0.04, 0.74, 0.38, 0.92, -0.24, 0.82, 0.25] },
-    // 0.76: Recoil & proud nod watching sparks burst inside furnace
+    // Toss into the mouth of Firebox No. 1
+    { t: 0.64, v: [-0.09, 0.00, -1.46, 0.13, 0.04, 0.74, 0.38, 0.92, -0.24, 0.82, 0.25] },
+    // Recoil and watch the sparks
     { t: 0.76, v: [-0.05, 0.01, -1.24, 0.04, 0.04, 0.68, 0.38, 0.96, -0.08, 0.18, 0.20] },
-    // 0.90: Smooth high return across front back over Coal Bunker
+    // High return across the front
     { t: 0.90, v: [0.02, 0.01, -0.28, 0.06, 0.04, 0.62, 0.38, 1.00, -0.02, 0.00, 0.22] },
   ];
+  // The shovel is held still across the body to bark
+  const barkPose = [0, 0.02, 0.1, 0.12, 0.04, 0.56, 0.38, 1.02, 0.06, 0, 0.1];
 
   const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.45, 10), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.y = 0.75;
   root.add(hit);
   tagInteractive(root, { act: "woof", id: "stoker", label: "Pet the Bulldog Stoker" });
 
-  let tippedThisCycle = false;
+  const moods = createMoods();
+  const gaze = createGaze(b[3], b[4]);
+  const earLag = createSpring(11, 0.35);
+  let cycle = 0.3;
+  let tossed = false;
+  let sinceBark = Infinity;
+  let wasWoofing = false;
+  let wagPhase = 0;
+  shovelGroup.rotation.order = "YXZ";
 
   return {
     root,
     anchor: new THREE.Vector3(-5.95, 1.58, 0.28),
     update(tSec, dtSec, state, callbacks) {
-      const woofing = state.woof;
-      const startle = state.startle;
-      const blink = blinkFactor(tSec, 0.6, 4.1);
+      if (state.woof && !wasWoofing) sinceBark = 0;
+      wasWoofing = state.woof;
+      sinceBark += dtSec;
+      moods.update({ happy: state.woof, startle: state.startle }, dtSec);
+      const { happy, startle, jolt } = moods;
+      const bark = barkEnvelope(sinceBark);
+      const pant = happy * (1 - bark);
 
-      if (woofing) {
-        const bark = Math.max(0, Math.sin(tSec * 15));
-        yawFrame.position.set(0, 0, 0);
-        yawFrame.rotation.set(0, 0.12, 0);
-        b[0].position.set(0, 0.37 + bark * 0.035, 0);
-        b[0].rotation.set(0, 0.04, 0);
-        b[1].rotation.set(-0.08 - bark * 0.06, 0.04, 0);
-        b[2].rotation.set(-0.05 - bark * 0.06, 0.04, 0);
-        b[3].rotation.set(-0.08, 0, 0);
-        b[4].rotation.set(-0.14 - bark * 0.14, 0.12, 0);
-        b[5].rotation.x = bark * 0.42;
-        b[16].rotation.y = Math.sin(tSec * 28) * 0.65;
-        shovelGroup.position.set(0.04, 0.56, 0.38);
-        shovelGroup.rotation.order = "YXZ";
-        shovelGroup.rotation.set(0.06, 1.02, 0);
-        coalScoop.visible = false;
-      } else {
-        const cycle = ((tSec * 0.30) % 1 + 1) % 1;
-        if (cycle < 0.2) tippedThisCycle = false;
-        const [pelX, crouch, bodyYaw, spPitch, sx, sy, sz, sYaw, sPitch, sRoll, hYaw] = sampleCyclicKeyframes(
-          shovelKeys,
-          cycle
-        );
+      // Work pauses at full happiness and picks up where it left off
+      cycle = (cycle + dtSec * 0.3 * (1 - happy)) % 1;
+      if (cycle < 0.2) tossed = false;
+      const pose = sampleCyclicKeyframes(shovelKeys, cycle).map((v, i) => lerp(v, barkPose[i], happy));
+      const [pelX, crouch, bodyYaw, spPitch, sx, sy, sz, sYaw, sPitch, sRoll, hYaw] = pose;
 
-        const breath = Math.sin(tSec * 2.5) * 0.01;
-        yawFrame.position.set(pelX, 0, 0);
-        yawFrame.rotation.set(0, bodyYaw, 0);
-        b[0].position.set(pelX, 0.36 - crouch + breath * 0.4, 0);
-        b[0].rotation.set(0, bodyYaw * 0.25, -pelX * 0.3);
-        b[1].rotation.set(spPitch * 0.55, bodyYaw * 0.35, 0);
-        b[2].rotation.set(spPitch * 0.45 + breath, bodyYaw * 0.40, 0);
-        b[3].rotation.set(-spPitch * 0.35, hYaw * 0.4, 0);
-        b[4].rotation.set(
-          -spPitch * 0.22 + (startle ? -0.22 : 0) + state.lookY * 0.14,
-          damp(b[4].rotation.y, startle ? 0.4 : hYaw * 0.6 + state.lookX * 0.22, 8, dtSec),
-          0
-        );
-        b[5].rotation.x = 0.04 + Math.max(0, Math.sin(tSec * 2.6)) * 0.045;
-        b[16].rotation.y = Math.sin(tSec * 5.8) * 0.28;
+      const breath = Math.sin(tSec * 2.5) * 0.01 + pant * Math.sin(tSec * 21) * 0.008;
+      yawFrame.position.set(pelX, 0, 0);
+      yawFrame.rotation.y = bodyYaw;
+      b[0].position.set(pelX, 0.36 - crouch - jolt * 0.05 + bark * 0.035 + breath * 0.4, 0);
+      b[0].rotation.set(0, bodyYaw * 0.34, -pelX * 0.3);
+      b[1].rotation.set(spPitch * 0.55 - bark * 0.03, bodyYaw * 0.32, 0);
+      b[2].rotation.set(spPitch * 0.45 + breath - bark * 0.03, bodyYaw * 0.34, 0);
+      gaze.update(
+        dtSec,
+        hYaw,
+        -spPitch * 0.5 - jolt * 0.4,
+        state.look,
+        (state.attention ?? 0) * 0.6 * (1 - Math.abs(bodyYaw) / 1.6)
+      );
+      b[4].rotation.x -= bark * 0.26;
+      b[4].rotation.z = happy * Math.sin(tSec * 3.1) * 0.07;
+      b[5].rotation.x = 0.04 + bark * 0.5 + pant * (0.24 + Math.sin(tSec * 21) * 0.05) + Math.max(0, Math.sin(tSec * 2.6)) * 0.03;
+      tongue.position.set(0, -0.008 - pant * 0.012, 0.11 + pant * 0.055);
+      tongue.rotation.x = pant * 0.5;
 
-        shovelGroup.position.set(sx, sy, sz);
-        shovelGroup.rotation.order = "YXZ";
-        shovelGroup.rotation.set(sPitch, sYaw, sRoll);
+      wagPhase += dtSec * lerp(5.8, 26, happy);
+      b[16].rotation.y = Math.sin(wagPhase) * lerp(0.28, 0.65, happy);
 
-        const showCoal = cycle > 0.20 && cycle < 0.66;
-        coalScoop.visible = showCoal;
-        if (cycle > 0.61 && cycle < 0.74 && !tippedThisCycle) {
-          tippedThisCycle = true;
-          callbacks?.onCoalTip?.();
-        }
+      shovelGroup.position.set(sx, sy, sz);
+      shovelGroup.rotation.set(sPitch, sYaw, sRoll);
+
+      // Coal is scooped in the dip, then leaves the blade in an arc into the fire
+      const scooped = smoothstep(0.13, 0.19, cycle);
+      const flight = smoothstep(0.62, 0.7, cycle);
+      coalScoop.visible = cycle > 0.13 && cycle < 0.7;
+      coalScoop.scale.setScalar(Math.max(0.001, scooped * (1 - flight * 0.7)));
+      coalScoop.position.set(0, 0.044 + Math.sin(flight * Math.PI) * 0.12, 0.45 + flight * 0.42);
+      if (cycle > 0.66 && cycle < 0.74 && !tossed) {
+        tossed = true;
+        callbacks?.onCoalTip?.();
       }
 
-      const earBob = startle ? -0.35 : Math.sin(tSec * 5.5) * 0.06;
-      b[6].rotation.z = -earBob;
-      b[7].rotation.z = earBob;
+      // Soft ears trail the head
+      const swing = b[4].rotation.y + b[2].rotation.y;
+      const lag = clamp(swing - earLag.step(swing, dtSec), -0.5, 0.5);
+      const flap = Math.sin(tSec * 5.5) * 0.04 + bark * 0.3;
+      b[6].rotation.z = -flap - lag * 0.6 + startle * 0.3;
+      b[7].rotation.z = flap - lag * 0.6 - startle * 0.3;
 
-      // Exact 4-Limb IK: Left paw ALWAYS holds forward shaft, right paw ALWAYS holds rear D-handle, both feet planted!
+      // Left paw holds the rear D-handle, right paw the forward shaft
       root.updateMatrixWorld(true);
       leftGripMarker.getWorldPosition(tmpW);
       worldToLocalTarget(b[2], tmpW, tmpL);
@@ -498,15 +618,25 @@ async function createStoker(mats, meshUrl) {
       worldToLocalTarget(b[2], tmpW, tmpL);
       solveTwoBoneIK(b[10], b[11], rUpperRest, rLowerRest, tmpL, rArmPole);
 
-      tmpW.copy(lFootFloor).applyMatrix4(root.matrixWorld);
-      worldToLocalTarget(b[0], tmpW, tmpL);
-      solveTwoBoneIK(b[12], b[13], lThighRest, lShinRest, tmpL, kneePole);
+      for (const { hip, knee, side, toFire, toCoal, thighRest, shinRest, pole } of legs) {
+        const out = smoothstep(toFire[0], toFire[1], cycle);
+        const back = smoothstep(toCoal[0], toCoal[1], cycle);
+        const yaw = lerp(COAL_STANCE, FIRE_STANCE, out - back);
+        const lift = (Math.sin(out * Math.PI) + Math.sin(back * Math.PI)) * 0.045;
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
+        tmpW.set(side * 0.17 * c + 0.08 * s, 0.04 + lift, -side * 0.17 * s + 0.08 * c).applyMatrix4(root.matrixWorld);
+        worldToLocalTarget(b[0], tmpW, tmpL);
+        const knees = yaw - b[0].rotation.y;
+        solveTwoBoneIK(hip, knee, thighRest, shinRest, tmpL, pole.set(Math.sin(knees), 0.15, Math.cos(knees)));
+      }
 
-      tmpW.copy(rFootFloor).applyMatrix4(root.matrixWorld);
-      worldToLocalTarget(b[0], tmpW, tmpL);
-      solveTwoBoneIK(b[14], b[15], rThighRest, rShinRest, tmpL, kneePole);
-
-      setEyeState(eyes, blink, woofing, startle);
+      poseEyes(eyes, {
+        blink: blinkFactor(tSec, 0.6, 4.1),
+        smile: happy * (1 - bark * 0.6),
+        wide: startle,
+        ...gaze.eyes,
+      });
     },
   };
 }
@@ -515,7 +645,8 @@ async function createStoker(mats, meshUrl) {
 async function createOperator(mats, meshUrl, telegraphKeyWorld = null) {
   const root = new THREE.Group();
   root.position.set(-0.62, 1.18, 0.53);
-  root.rotation.y = Math.PI * 0.44;
+  // Three-quarter view: turned to the key, with the face still toward the viewer
+  root.rotation.y = Math.PI * 0.29;
 
   const rig = await loadSkinnedAnimal(meshUrl, { sheenHex: 0xcbe0ff, roughness: 0.68 });
   root.add(rig.mesh);
@@ -524,9 +655,9 @@ async function createOperator(mats, meshUrl, telegraphKeyWorld = null) {
   //        7:l_sh, 8:l_el, 9:r_sh, 10:r_el, 11..15:tail0..4
 
   // Head bone rest is (0, 0.75, 0.06); cat head center in sculpt was (0, 0.76, 0.06)
-  const { eyes } = attachCatFaceDetails(b[4], new THREE.Vector3(0, 0.01, 0), 0.94, 0x10f5c8, 0x5c6678);
-  const goggles = buildGoggles(mats.gold, mats.cyanGlow, 0.94);
-  goggles.position.set(0, 0.145, 0.0);
+  const { eyes } = attachCatFaceDetails(b[4], new THREE.Vector3(0, 0.01, 0), 0.94, 0x10f5c8, makeLidMaterial(0x8b98ac, rig));
+  const goggles = buildGoggles(mats.gold, mats.cyanGlow, 0.94, headBand(rig, 4, 0.13, -0.34));
+  goggles.position.set(0, 0.13, 0.0);
   goggles.rotation.x = -0.34;
   b[4].add(goggles);
 
@@ -560,6 +691,7 @@ async function createOperator(mats, meshUrl, telegraphKeyWorld = null) {
   const rPole = new THREE.Vector3(0.7, -0.55, -0.45);
   const tmpW = new THREE.Vector3();
   const tmpL = new THREE.Vector3();
+  const cheek = new THREE.Vector3(-0.19, 0.2, 0.2); // washing pose, in chest space
   const tailBones = [b[11], b[12], b[13], b[14], b[15]];
 
   const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.15, 10), new THREE.MeshBasicMaterial({ visible: false }));
@@ -567,44 +699,49 @@ async function createOperator(mats, meshUrl, telegraphKeyWorld = null) {
   root.add(hit);
   tagInteractive(root, { act: "pet", id: "operator", label: "Pet the Telegraph Operator" });
 
+  const moods = createMoods();
+  const gaze = createGaze(b[3], b[4], { speed: 6 });
+  const boost = createSpring(8);
+  let keyBeat = 0;
+  let tailPhase = 0;
   let wasDown = false;
 
   return {
     root,
     anchor: new THREE.Vector3(-0.62, 2.22, 0.53),
     update(tSec, dtSec, state, callbacks) {
-      const happy = state.happy;
-      const startle = state.startle;
-      const speed = state.telegraphBoost ? 2.2 : 1.0;
-      const press = morsePress(tSec, speed);
+      moods.update(state, dtSec);
+      const { happy, startle, jolt } = moods;
+      keyBeat = (keyBeat + dtSec * 2.9 * lerp(1, 2.2, boost.step(state.telegraphBoost ? 1 : 0, dtSec))) % 8;
+      // A whistle lifts the paw clean off the key
+      const press = morsePress(keyBeat) * (1 - Math.min(1, startle));
 
-      // Subtle organic ribcage breath + torso rhythmic lean into key taps (never balloon-scaling head!)
       const breath = Math.sin(tSec * 2.5) * 0.028;
-      const leanTap = press * 0.055;
-      b[1].rotation.set(0.08 + leanTap + breath * 0.5, Math.sin(tSec * 0.6) * 0.05, 0);
-      b[2].rotation.set(0.06 + leanTap * 0.6 - breath * 0.4, Math.sin(tSec * 0.8) * 0.06, happy ? Math.sin(tSec * 5) * 0.06 : 0);
-      b[0].position.y = 0.12 + (happy ? Math.abs(Math.sin(tSec * 12)) * 0.015 : 0);
+      const leanTap = press * 0.07;
+      const sway = Math.sin(tSec * 0.6) * 0.05;
+      b[0].position.y = 0.12 + jolt * 0.05;
+      b[1].rotation.set(0.08 + leanTap + breath * 0.5 - jolt * 0.16, sway, -sway * 0.6);
+      b[2].rotation.set(0.06 + leanTap * 0.6 - breath * 0.4 - jolt * 0.1, sway, happy * Math.sin(tSec * 3.4) * 0.07);
 
-      // Expressive glancing cycle between Morse key, glowing switchboard & spinning tape reel!
-      const scanPhase = Math.sin(tSec * 0.55);
-      const scanYaw = scanPhase > 0.55 ? 0.28 : scanPhase < -0.55 ? -0.14 : 0.06;
-      const scanPitch = scanPhase > 0.55 ? -0.04 : 0.14;
-      const targetYaw = startle ? 0.55 : happy ? Math.sin(tSec * 4.5) * 0.18 : scanYaw + state.lookX * 0.28;
-      const targetPitch = startle ? -0.24 : happy ? 0.06 : scanPitch + state.lookY * 0.14 - press * 0.04;
-      b[3].rotation.y = damp(b[3].rotation.y, targetYaw * 0.35, 7, dtSec);
-      b[4].rotation.y = damp(b[4].rotation.y, targetYaw * 0.65, 8, dtSec);
-      b[4].rotation.x = damp(b[4].rotation.x, targetPitch, 8, dtSec);
-      b[4].rotation.z = damp(b[4].rotation.z, happy ? Math.sin(tSec * 4) * 0.14 : -scanYaw * 0.18, 7, dtSec);
+      // Eyes on the key through each phrase, then a look round the room in the rest between phrases
+      const resting = smoothstep(4.9, 5.3, keyBeat) * smoothstep(8, 7.5, keyBeat);
+      const [gx, gy] = glance(tSec, 0.37, 2.76);
+      gaze.update(
+        dtSec,
+        lerp(lerp(0.12, gx * 0.75 - 0.15, resting), 0.1, happy) + startle * 0.45,
+        lerp(lerp(0.26, gy * 0.22 - 0.02, resting), -0.06, happy) - startle * 0.3 + press * 0.05,
+        state.look,
+        (state.attention ?? 0) * 0.85
+      );
+      b[4].rotation.z = happy * (0.16 + Math.sin(tSec * 3.4) * 0.1);
 
-      // Natural ear swivels & alert perk on whistle startle
-      const flickL = Math.pow(Math.max(0, Math.sin(tSec * 0.9 + 1.2)), 20) * 0.26;
-      const flickR = Math.pow(Math.max(0, Math.sin(tSec * 1.15 + 3.7)), 20) * 0.26;
-      b[5].rotation.z = startle ? 0.18 : -flickL;
-      b[6].rotation.z = startle ? -0.18 : flickR;
+      const alert = startle * 0.2;
+      b[5].rotation.z = alert + happy * 0.14 - earFlick(tSec, 0.1) * 0.34;
+      b[6].rotation.z = -alert - happy * 0.14 + earFlick(tSec, 0.6) * 0.34;
 
-      // Exact 2-Bone Arm IK: Right paw taps DIRECTLY onto the physical Morse key knob!
+      // Right paw taps the physical Morse key knob
       root.updateMatrixWorld(true);
-      const hoverLift = (1 - press) * 0.055;
+      const hoverLift = (1 - press) * 0.055 + startle * 0.12;
       if (telegraphKeyWorld) {
         tmpW.copy(telegraphKeyWorld);
         tmpW.y += hoverLift - press * 0.025;
@@ -615,8 +752,10 @@ async function createOperator(mats, meshUrl, telegraphKeyWorld = null) {
       }
       solveTwoBoneIK(b[9], b[10], rUpperRest, rLowerRest, tmpL, rPole);
 
-      // Left paw rests smoothly on the desk/open genomics ledger (shifting gently with rhythm)
-      tmpL.set(-0.15 + Math.sin(tSec * 0.9) * 0.02, -0.16, 0.31 + Math.cos(tSec * 0.7) * 0.015);
+      // Left paw follows the ledger line by line; petted, it comes up to the cheek
+      tmpL.set(-0.15 + Math.sin(tSec * 0.9) * 0.03, -0.16, 0.31 + Math.cos(tSec * 0.7) * 0.02);
+      tmpL.lerp(cheek, happy);
+      tmpL.y += happy * Math.sin(tSec * 7) * 0.025;
       solveTwoBoneIK(b[7], b[8], lUpperRest, lLowerRest, tmpL, lPole);
 
       callbacks?.setKeyDepression?.(press);
@@ -627,13 +766,14 @@ async function createOperator(mats, meshUrl, telegraphKeyWorld = null) {
         wasDown = false;
       }
 
-      waveTailBones(tailBones, tSec, happy ? 4.4 : 2.0, happy ? 0.22 : 0.13, 0.08, 0.05);
-      setEyeState(eyes, blinkFactor(tSec, 1.3, 4.4), happy, startle);
+      tailPhase += dtSec * lerp(2.0, 4.4, happy);
+      waveTail(tailBones, tailPhase, lerp(0.13, 0.22, happy), 0.08, 0.05);
+      poseEyes(eyes, { blink: blinkFactor(tSec, 1.3, 4.4), smile: happy, wide: startle, ...gaze.eyes });
     },
   };
 }
 
-// ---- 3. KITTEN: Sculpted 23-Bone Skinned Quadruped with Ground-Locked Gallop IK & Braking Turns ----
+// ---- 3. KITTEN: Sculpted 23-Bone Skinned Quadruped, Trotting and Galloping on Planted Paws ----
 async function createKitten(mats, meshUrl) {
   const root = new THREE.Group();
   root.position.set(-1.5, 0, 2.02);
@@ -644,9 +784,10 @@ async function createKitten(mats, meshUrl) {
     new THREE.MeshBasicMaterial({ color: 0x020408, transparent: true, opacity: 0.46, depthWrite: false })
   );
   shadow.rotation.x = -Math.PI / 2;
-  shadow.scale.set(1.25, 0.65, 1);
   shadow.position.y = 0.015;
-  root.add(shadow);
+  const shadowTurn = new THREE.Group();
+  shadowTurn.add(shadow);
+  root.add(shadowTurn);
 
   const turnRig = new THREE.Group();
   root.add(turnRig);
@@ -658,16 +799,15 @@ async function createKitten(mats, meshUrl) {
   //        7..9:fl_sh/el/wr, 10..12:fr_sh/el/wr, 13..15:hl_hip/sti/hoc, 16..18:hr_hip/sti/hoc, 19..22:tail0..3
 
   // Head bone rest (0, 0.57, 0.40); cat head sculpt center (0, 0.57, 0.405)
-  const { eyes } = attachCatFaceDetails(b[4], new THREE.Vector3(0, 0.0, 0.005), 0.71, 0xffbe32, 0xd8a87c);
+  const { eyes } = attachCatFaceDetails(b[4], new THREE.Vector3(0, 0.0, 0.005), 0.71, 0xffbe32, makeLidMaterial(0xf0d9c0, rig));
 
-  // Snug crimson silk neckerchief + golden collar bell + connected fluttering ribbons on neck bone
+  // Snug crimson silk neckerchief + golden collar bell on the neck bone
   const scarfMat = new THREE.MeshStandardMaterial({
     color: 0xe83b5c,
     emissive: 0x3a0612,
     emissiveIntensity: 0.38,
     roughness: 0.5,
   });
-  // Coaxial crimson silk collar + front bandana + gleaming gold collar bell (zero rigid tabs jutting behind neck!)
   const collar = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.017, 10, 20), scarfMat);
   collar.rotation.x = -0.88;
   collar.position.set(0, 0.05, 0.032);
@@ -688,147 +828,167 @@ async function createKitten(mats, meshUrl) {
   root.add(hit);
   tagInteractive(root, { act: "pet", id: "kitten", label: "Pet the Kitten (Zoomies!)" });
 
-  let currentYaw = Math.PI / 2;
+  // Two long bones reach the ankle by IK; the third keeps the paw at its own angle to the floor
+  const foreleg = (i, side) => ({
+    side, hind: false, upper: b[i], lower: b[i + 1], paw: b[i + 2],
+    upperRest: new THREE.Vector3(0, -0.136, 0), lowerRest: new THREE.Vector3(0, -0.146, 0),
+    sole: new THREE.Vector3(0, -0.06, 0.01),
+  });
+  const hindleg = (i, side) => ({
+    side, hind: true, upper: b[i], lower: b[i + 1], paw: b[i + 2],
+    upperRest: new THREE.Vector3(0, -0.125, 0), lowerRest: new THREE.Vector3(0, -0.125, 0),
+    sole: new THREE.Vector3(0, -0.102, 0.008),
+  });
+  const legs = { fl: foreleg(7, -1), fr: foreleg(10, 1), hl: hindleg(13, -1), hr: hindleg(16, 1) };
+  const homes = { fl: [-0.085, 0.27], fr: [0.085, 0.27], hl: [-0.09, -0.27], hr: [0.09, -0.27] };
 
-  // Exact proven biomechanical feline foreleg gallop from main (straight-down -Y bind pose -> 1:1 joint angles!)
-  function poseForeleg(sh, el, wr, u, runBlend) {
-    let shA, elA, wrA;
-    if (u < 0.38) {
-      const f = u / 0.38;
-      shA = -0.68 + f * 1.32; // -0.68 (forward reach) -> +0.64 (push-off behind)
-      elA = -0.12 - Math.sin(f * Math.PI) * 0.24; // slight load flexion mid-stance
-      wrA = -0.18 + f * 0.55;
-    } else if (u < 0.72) {
-      const f = (u - 0.38) / 0.34;
-      const tuck = Math.sin(f * Math.PI);
-      shA = 0.64 - f * 1.12;
-      elA = 0.1 + tuck * 1.05; // authentic feline forearm tuck back under belly!
-      wrA = 0.35 + tuck * 0.65;
-    } else {
-      const f = (u - 0.72) / 0.28;
-      shA = -0.48 - f * 0.2;
-      elA = 0.1 * (1 - f) - 0.12 * f; // unfurls cleanly forward
-      wrA = 0.35 * (1 - f) - 0.18 * f;
+  const moods = createMoods();
+  const gaze = createGaze(b[3], b[4], { yaw: 1.0, pitch: 0.55, speed: 11 });
+  const yaw = createSpring(6.5, 1, Math.PI / 2);
+  const surge = createSpring(9);
+  const swat = createSpring(11);
+  let gait = null;
+  let lastVelocity = 0;
+  let tailPhase = 0;
+
+  const X_AXIS = new THREE.Vector3(1, 0, 0);
+  const Y_AXIS = new THREE.Vector3(0, 1, 0);
+  const ankle = new THREE.Vector3();
+  const swatAt = new THREE.Vector3();
+  const pole = new THREE.Vector3();
+  const pawTurn = new THREE.Quaternion();
+  const pitchTurn = new THREE.Quaternion();
+  const parentTurn = new THREE.Quaternion();
+
+  // Paw pitch to the floor through the step: rolls over the toe, folds in the air, lands flat
+  function pawPitch(leg, foot) {
+    const u = foot.u;
+    if (leg.hind) {
+      return foot.planted
+        ? lerp(-0.42, 0.52, smoothstep(0.15, 1, u))
+        : lerp(0.52, -0.42, smoothstep(0, 1, u)) + 0.45 * Math.sin(Math.PI * u);
     }
-    sh.rotation.set(0.18 * (1 - runBlend) + shA * runBlend, 0, 0);
-    el.rotation.set(-0.22 * (1 - runBlend) + elA * runBlend, 0, 0);
-    wr.rotation.set(0.06 * (1 - runBlend) + wrA * runBlend, 0, 0);
+    return foot.planted ? 0.5 * smoothstep(0.6, 1, u) : 0.5 * (1 - u) + 0.95 * Math.sin(Math.PI * Math.pow(u, 0.75));
   }
 
-  // Exact proven biomechanical feline hindleg gallop copied verbatim from main (straight-down -Y bind pose -> 1:1 joint angles!)
-  function poseHindleg(hip, sti, hoc, u, runBlend) {
-    // 0.00..0.40 = explosive hind drive (tucked under belly -> stretched far behind!)
-    // 0.40..0.76 = recovery lift & gather back under belly
-    // 0.76..1.00 = forward reach ready for hind landing
-    let hipA, stiA, hocA;
-    if (u < 0.4) {
-      const f = u / 0.4;
-      hipA = -0.92 + f * 1.68; // -0.92 (tucked forward) -> +0.76 (full rearward thrust)
-      stiA = 0.88 - f * 0.56; // straightens powerfully on push-off!
-      hocA = -0.48 + f * 0.32;
-    } else if (u < 0.76) {
-      const f = (u - 0.4) / 0.36;
-      const lift = Math.sin(f * Math.PI);
-      hipA = 0.76 - f * 1.56;
-      stiA = 0.32 + lift * 0.92 + f * 0.56; // high knee fold clears ground cleanly
-      hocA = -0.16 - lift * 0.65 - f * 0.32;
-    } else {
-      const f = (u - 0.76) / 0.24;
-      hipA = -0.8 - f * 0.12;
-      stiA = 0.88;
-      hocA = -0.48;
+  function poseLeg(leg, foot, bodyX, hop, reach, tSec) {
+    const lift = leg.hind ? 0 : reach;
+    const pitch = lerp(pawPitch(leg, foot), -0.7, lift);
+    pawTurn.setFromAxisAngle(Y_AXIS, yaw.value).multiply(pitchTurn.setFromAxisAngle(X_AXIS, pitch));
+    // Floor contact, raised so a rolled paw stands on its toe rather than through the floor
+    ankle.set(foot.x - bodyX, foot.y + hop + Math.max(0, Math.sin(pitch)) * 0.03, foot.z);
+    if (lift > 0) {
+      const beat = Math.sin(tSec * 19 + leg.side * 1.4);
+      ankle.lerp(swatAt.set(leg.side * 0.075, 0.58 + beat * 0.08, 0.42 + beat * 0.05).applyAxisAngle(Y_AXIS, yaw.value), lift);
+      // Bulge the path forward so the paw goes round the shoulder, not through it
+      ankle.add(swatAt.set(0, 0, Math.sin(lift * Math.PI) * 0.14).applyAxisAngle(Y_AXIS, yaw.value));
     }
-    // Neutral feline standing Z-leg posture at speed = 0
-    hip.rotation.set(-0.34 * (1 - runBlend) + hipA * runBlend, 0, 0);
-    sti.rotation.set(0.76 * (1 - runBlend) + stiA * runBlend, 0, 0);
-    hoc.rotation.set(-0.44 * (1 - runBlend) + hocA * runBlend, 0, 0);
+    ankle.sub(swatAt.copy(leg.sole).applyQuaternion(pawTurn)).applyMatrix4(root.matrixWorld);
+    worldToLocalTarget(leg.upper.parent, ankle, ankle);
+    // Elbows fold back and knees fold forward, always square to the limb whichever way it points
+    pole.subVectors(ankle, leg.upper.position);
+    pole.set(leg.side * 0.03, leg.hind ? pole.z : -pole.z, leg.hind ? -pole.y : pole.y);
+    solveTwoBoneIK(leg.upper, leg.lower, leg.upperRest, leg.lowerRest, ankle, pole);
+    root.getWorldQuaternion(parentTurn);
+    pawTurn.premultiply(parentTurn);
+    leg.upper.parent.getWorldQuaternion(parentTurn).multiply(leg.upper.quaternion).multiply(leg.lower.quaternion);
+    leg.paw.quaternion.copy(parentTurn.invert()).multiply(pawTurn);
   }
 
   return {
     root,
     anchor: new THREE.Vector3(-1.5, 0.98, 2.02),
+    // `velocity` is in world units per second along the track
     update(tSec, dtSec, state) {
-      const { xWorld, dir, distance, velocity, happy, zoomie, startle, mothPos } = state;
+      const { xWorld, dir, velocity, zoomie, mothPos } = state;
       root.position.x = xWorld;
       this.anchor.set(xWorld, 1.0, 2.02);
+      moods.update(state, dtSec);
+      const { happy, startle, jolt } = moods;
 
-      // Smooth yaw banking along floor chase track
-      const targetYaw = dir >= 0 ? Math.PI / 2 : -Math.PI / 2;
-      currentYaw = damp(currentYaw, targetYaw, 10, dtSec);
-      turnRig.rotation.y = currentYaw;
+      gait ??= createGait(homes, { x: xWorld, yaw: yaw.value, velocity });
+      yaw.step(dir >= 0 ? Math.PI / 2 : -Math.PI / 2, dtSec);
+      gait.step(dtSec, { x: xWorld, yaw: yaw.value, velocity, yawRate: yaw.velocity });
+      turnRig.rotation.y = yaw.value;
+      shadowTurn.rotation.y = yaw.value;
 
-      const absVel = Math.abs(velocity);
-      const runBlend = Math.min(1, absVel / 62);
-      // One full fluid gallop stride per ~105 world units of travel
-      const p = (((distance / 105) % 1) + 1) % 1;
+      const run = gait.run;
+      const going = Math.min(1, Math.abs(velocity) / 0.7);
+      const heading = Math.sin(yaw.value);
+      if (dtSec > 0) surge.step((clamp((velocity - lastVelocity) / dtSec, -10, 10) * heading) / 10, dtSec);
+      lastVelocity = velocity;
 
-      // Exact feline rotary gallop leg timing (front pair staggered, hind pair staggered)
-      poseForeleg(b[7], b[8], b[9], p, runBlend);
-      poseForeleg(b[10], b[11], b[12], (p + 0.14) % 1, runBlend);
-      poseHindleg(b[16], b[17], b[18], (p + 0.5) % 1, runBlend);
-      poseHindleg(b[13], b[14], b[15], (p + 0.64) % 1, runBlend);
+      // The moth flits back over the kitten's head at each end of the track: rear up and swat at it
+      const near = mothPos ? smoothstep(0.75, 0.3, Math.abs(mothPos.x - xWorld)) : 0;
+      const reach = clamp(swat.step(near, dtSec), 0, 1);
 
-      // Spine flexion & airborne suspension wave synchronized directly to gallop phase!
-      const spineWave = Math.sin(p * Math.PI * 2 - 0.35);
-      const flexAmt = spineWave * 0.22 * runBlend;
-      const pitchWave = Math.cos(p * Math.PI * 2 - 0.35) * 0.11 * runBlend;
-      const liftWave = (0.5 - 0.5 * spineWave) * 0.095 * runBlend;
-      const startleHop = startle ? Math.abs(Math.sin(tSec * 14)) * 0.24 : 0;
-      const zoomBounce = zoomie ? Math.abs(Math.sin(p * Math.PI * 2)) * 0.045 : 0;
+      // Trot: two small bobs a stride. Gallop: airborne once stretched out and once gathered up.
+      const trot = going * (1 - run);
+      const flex = run * 0.2 * gait.wave(1, 0.31) + jolt * 0.4;
+      const pitch = run * 0.09 * gait.wave(1, 0.56) - surge.value * 0.1 - reach * 0.52;
+      const turning = Math.min(1, Math.abs(yaw.velocity) / 8);
+      const hop = jolt * 0.16;
+      const bodyY =
+        0.334 - going * 0.018 - turning * 0.02 + trot * 0.01 * gait.wave(2, 0.25) + run * 0.03 * gait.wave(2, 0.37) + reach * 0.035 + hop;
+      const sway = trot * 0.06 * gait.wave(1);
+      const curve = clamp((dir >= 0 ? 1 : -1) * Math.PI * 0.5 - yaw.value, -0.6, 0.6) * 0.5;
 
-      const bodyY = 0.36 + liftWave + startleHop + zoomBounce;
       b[0].position.set(0, bodyY, 0);
-      b[0].rotation.set(pitchWave, 0, 0);
-      b[1].rotation.set(flexAmt, 0, 0);
-      b[2].rotation.set(-flexAmt, 0, 0);
+      b[0].rotation.set(pitch, 0, clamp(yaw.velocity * 0.025, -0.2, 0.2));
+      b[1].rotation.set(flex - reach * 0.12, sway + curve, 0);
+      b[2].rotation.set(-flex + reach * 0.3, -sway - curve * 0.6, 0);
+      root.updateMatrixWorld(true);
 
-      // Ground contact shadow shrinks subtly when kitten bounds airborne
-      const airScale = Math.max(0.72, 1 - (bodyY - 0.36) * 1.15);
-      shadow.scale.set(1.25 * airScale, 0.65 * airScale, 1);
+      const airborne = clamp((bodyY - 0.316) * 2.4, 0, 0.35);
+      shadow.scale.set(0.62 * (1 - airborne), 1.2 * (1 - airborne), 1);
+      shadow.material.opacity = 0.46 * (1 - airborne);
 
-      // Gyro-stabilized head tracks the fluttering Aether Moth in 3D
-      let targetLookUp = -0.1;
-      if (mothPos) {
-        const dx = Math.abs(mothPos.x - xWorld);
-        const dy = mothPos.y - (bodyY + 0.24);
-        targetLookUp = -Math.max(-0.1, Math.min(0.68, Math.atan2(dy, Math.max(0.45, dx))));
-      }
-      b[3].rotation.set(-(pitchWave + flexAmt) * 0.88 - (startle ? 0.25 : 0) + targetLookUp * 0.45, 0, 0);
-      b[4].rotation.x = damp(b[4].rotation.x, startle ? -0.2 : targetLookUp * 0.65, 10, dtSec);
-      b[4].rotation.y = Math.sin(p * Math.PI * 2) * 0.05;
+      gaze.update(dtSec, 0, -0.1, startle > 0.5 ? state.look : mothPos, 1);
+      b[4].rotation.z = happy * Math.sin(tSec * 5) * 0.1;
 
-      b[5].rotation.z = startle || zoomie ? 0.12 : -0.04;
-      b[6].rotation.z = startle || zoomie ? -0.12 : 0.04;
+      // Ears prick at the moth and flatten at a full run
+      const flat = run * 0.3 - reach * 0.12 - startle * 0.2;
+      b[5].rotation.set(-run * 0.35, 0, flat - earFlick(tSec, 0.2) * 0.25);
+      b[6].rotation.set(-run * 0.35, 0, -flat + earFlick(tSec, 0.75) * 0.25);
 
-      // Graceful flowing counterbalance tail
+      for (const name of Object.keys(legs)) poseLeg(legs[name], gait.feet[name], xWorld, hop, reach, tSec);
+
+      // The tail streams behind at speed, swings against each turn and stands up in a fright
+      tailPhase += dtSec * lerp(3.8, 8, zoomie ? 1 : run);
       for (let i = 0; i < tailBones.length; i++) {
         const lag = i * 0.55;
-        tailBones[i].rotation.x = Math.sin(p * Math.PI * 2 - lag) * 0.14 * runBlend;
-        tailBones[i].rotation.y = Math.cos(tSec * (zoomie ? 7 : 3.8) - lag) * 0.12;
+        tailBones[i].rotation.x =
+          (i === 0 ? -run * 0.45 + startle * 0.5 : 0) + gait.wave(1, -lag / 6.28) * 0.12 * Math.max(run, going * 0.4);
+        tailBones[i].rotation.y = Math.cos(tailPhase - lag) * 0.13 - clamp(yaw.velocity * 0.05, -0.4, 0.4);
       }
 
-      setEyeState(eyes, blinkFactor(tSec, 2.1, 3.6), happy, startle);
+      poseEyes(eyes, {
+        blink: blinkFactor(tSec, 2.1, 3.6) * (1 - reach),
+        smile: happy * (1 - reach),
+        wide: Math.max(Math.min(1, startle), reach * 0.8),
+        ...gaze.eyes,
+      });
     },
   };
 }
 
-// ---- 4. ENGINEER: Rock-Steady Orange Tabby Cat on Boiler 1's Ladder Cranking the Side Pressure Valve ----
+// ---- 4. ENGINEER: Orange Tabby Cat on Boiler 1's Ladder Cranking the Side Pressure Valve ----
 async function createEngineer(mats, meshUrl, valveWorldPos = null, ladderAnchors = null) {
   const root = new THREE.Group();
-  // Crisp side-3/4 profile facing straight toward Boiler 1 (+X) centered squarely atop Rung #5
+  // Three-quarter profile toward Boiler 1 (+X), standing on rung 5
   root.position.set(4.12, 1.83, 0.10);
-  root.rotation.y = 1.42;
+  root.rotation.y = 1.18;
 
   const rig = await loadSkinnedAnimal(meshUrl, { sheenHex: 0xffd29a, roughness: 0.68 });
   root.add(rig.mesh);
   const b = rig.bones;
   // Bones: 0:pelvis, 1:spine, 2:chest, 3:neck, 4:head, 5:l_ear, 6:r_ear,
-  //        7..8:l_arm (camera-side!), 9..10:r_arm (ladder-rail side!), 11..12:l_leg, 13..14:r_leg, 15..19:tail0..4
+  //        7..8:l_arm (camera-side!), 9..10:r_arm (ladder side), 11..12:l_leg, 13..14:r_leg, 15..19:tail0..4
 
   // Head bone rest (0, 0.91, 0.05); sculpt center (0, 0.915, 0.05)
-  const { eyes } = attachCatFaceDetails(b[4], new THREE.Vector3(0, 0.005, 0), 0.92, 0xffc638, 0xd47d34);
-  const goggles = buildGoggles(mats.gold, mats.emeraldGlow, 0.92);
-  goggles.position.set(0, 0.14, 0.0);
+  const { eyes } = attachCatFaceDetails(b[4], new THREE.Vector3(0, 0.005, 0), 0.92, 0xffc638, makeLidMaterial(0xe8944a, rig));
+  const goggles = buildGoggles(mats.gold, mats.emeraldGlow, 0.92, headBand(rig, 4, 0.13, -0.38));
+  goggles.position.set(0, 0.13, 0.0);
   goggles.rotation.x = -0.38;
   b[4].add(goggles);
 
@@ -849,8 +1009,8 @@ async function createEngineer(mats, meshUrl, valveWorldPos = null, ladderAnchors
   driverHandle.rotation.z = 0.22;
   b[1].add(driverHandle);
 
-  // High-contrast Steampunk Open-End Spanner Wrench mounted coaxially on Boiler 1's camera-facing valve!
-  // Rotates cleanly in the camera's X-Y plane (world Z axis) so cranking the valve reads instantly from afar!
+  // Open-end spanner on Boiler 1's camera-facing valve. It turns in the world X-Y plane, so the
+  // whole handle and the paw on it stay in view.
   const wrenchPivot = new THREE.Group();
   const wrenchBody = new THREE.Group();
   const wJaw = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.028, 8, 16, Math.PI * 1.45), mats.gold);
@@ -874,37 +1034,49 @@ async function createEngineer(mats, meshUrl, valveWorldPos = null, ladderAnchors
   wBoxEnd.position.x = -0.42;
   wrenchBody.add(wBoxEnd);
   const wrenchGripMarker = new THREE.Object3D();
-  wrenchGripMarker.position.set(-0.33, 0, 0.01);
+  wrenchGripMarker.position.set(-0.35, 0, 0.02);
   wrenchBody.add(wrenchGripMarker);
   wrenchPivot.add(wrenchBody);
   root.add(wrenchPivot);
+  // Seated on the valve's front hex nut; without a workshop the preview gets the same offset
+  root.updateMatrixWorld(true);
+  if (valveWorldPos) root.worldToLocal(wrenchPivot.position.copy(valveWorldPos).add(new THREE.Vector3(0, 0, 0.055)));
+  else wrenchPivot.position.set(-0.05, 0.56, 0.66);
+  wrenchPivot.rotation.y = -root.rotation.y;
 
   const lUpperRest = new THREE.Vector3(-0.10, -0.14, 0.08);
   const lLowerRest = new THREE.Vector3(-0.02, -0.11, 0.13);
   const rUpperRest = new THREE.Vector3(0.10, -0.14, 0.08);
   const rLowerRest = new THREE.Vector3(0.02, -0.11, 0.13);
-  const lThighRest = new THREE.Vector3(-0.005, -0.16, 0.03);
-  const lShinRest = new THREE.Vector3(0, -0.14, 0.03);
-  const rThighRest = new THREE.Vector3(0.005, -0.16, 0.03);
-  const rShinRest = new THREE.Vector3(0, -0.14, 0.03);
   const lArmPole = new THREE.Vector3(-0.65, -0.65, -0.45);
   const rArmPole = new THREE.Vector3(0.65, -0.55, -0.50);
   const kneePole = new THREE.Vector3(0, 0.15, 1.0);
+  const waveAt = new THREE.Vector3(-0.4, 0.3, 0.12); // beside the ear, in chest space
   const tmpW = new THREE.Vector3();
   const tmpL = new THREE.Vector3();
   const tailBones = [b[15], b[16], b[17], b[18], b[19]];
 
-  // Crisp, deliberate mechanical ratchet sequence (ZERO drunken torso sway!):
-  // Two decisive downward wrench cranks -> steady focused check up at Boiler 1's gauge -> repeat!
-  // [wrenchZAngle, chestPull, headPitch, headYaw]
+  // Paw and foot holds in root space, for the workshop ladder or a bare plinth
+  const hold = (world, x, y, z) => (world ? root.worldToLocal(world.clone()) : new THREE.Vector3(x, y, z));
+  const supportHand = hold(ladderAnchors?.supportHand, 0.18, 0.66, 0.22);
+  const legs = [
+    { hip: b[11], knee: b[12], side: -1, foot: hold(ladderAnchors?.leftFoot, -0.11, 0.04, 0.06) },
+    { hip: b[13], knee: b[14], side: 1, foot: hold(ladderAnchors?.rightFoot, 0.11, 0.04, 0.06) },
+  ].map((leg) => ({
+    ...leg,
+    thighRest: new THREE.Vector3(leg.side * 0.005, -0.16, 0.03),
+    shinRest: new THREE.Vector3(0, -0.14, 0.03),
+  }));
+
+  // Two cranks, then a look up at the gauge: [wrenchAngle, bodyDrop, headPitch, headYaw]
   const ratchetKeys = [
-    { t: 0.00, v: [-0.48, 0.04, 0.08, 0.04] }, // Wrench seated high ready for Crank #1
-    { t: 0.16, v: [0.38, -0.02, 0.12, 0.04] }, // Crank #1: crisp downward pull turning valve!
-    { t: 0.28, v: [-0.46, 0.04, 0.08, 0.04] }, // Quick ratchet reset up
-    { t: 0.44, v: [0.42, -0.03, 0.12, 0.04] }, // Crank #2: firm downward pull tightening valve!
-    { t: 0.56, v: [0.42, 0.00, -0.20, 0.08] }, // Hold wrench steady & glance cleanly UP at Boiler 1 gauge!
-    { t: 0.78, v: [0.40, 0.00, -0.16, 0.08] }, // Focused gauge inspection pause
-    { t: 0.90, v: [-0.48, 0.04, 0.06, 0.04] }, // Reset wrench smoothly onto next hex flat
+    { t: 0.00, v: [-0.52, -0.01, 0.10, 0.05] }, // wrench seated high
+    { t: 0.16, v: [0.44, 0.045, 0.30, 0.05] }, // crank 1, body weight behind the pull
+    { t: 0.28, v: [-0.50, -0.01, 0.12, 0.05] }, // ratchet back
+    { t: 0.44, v: [0.48, 0.05, 0.32, 0.05] }, // crank 2
+    { t: 0.56, v: [0.46, 0.01, -0.30, 0.22] }, // hold, look up at the gauge
+    { t: 0.78, v: [0.44, 0.00, -0.26, 0.18] },
+    { t: 0.90, v: [-0.52, -0.01, 0.06, 0.05] }, // reseat on the next flat
   ];
 
   const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.25, 10), new THREE.MeshBasicMaterial({ visible: false }));
@@ -912,97 +1084,72 @@ async function createEngineer(mats, meshUrl, valveWorldPos = null, ladderAnchors
   root.add(hit);
   tagInteractive(root, { act: "pet", id: "ladder", label: "Pet the Ladder Engineer" });
 
+  const moods = createMoods();
+  const gaze = createGaze(b[3], b[4], { yaw: 1.15, speed: 8 });
+  const pelvisY = ladderAnchors ? 0.31 : 0.34;
+  let cycle = 0.28;
   let valveAngle = 0;
-  let prevWrenchAngle = -0.48;
+  let prevWrenchAngle = -0.52;
+  let tailPhase = 0;
 
   return {
     root,
     anchor: new THREE.Vector3(4.10, 3.05, 0.12),
     update(tSec, dtSec, state, callbacks) {
-      const happy = state.happy;
-      const startle = state.startle;
-      const cycle = ((tSec * 0.28) % 1 + 1) % 1;
-      const [wAngle, chestPull, hPitch, hYaw] = sampleCyclicKeyframes(ratchetKeys, cycle);
+      moods.update(state, dtSec);
+      const { happy, startle, jolt } = moods;
+      cycle = (cycle + dtSec * 0.28 * (1 - happy)) % 1;
+      const [wAngle, drop, hPitch, hYaw] = sampleCyclicKeyframes(ratchetKeys, cycle);
 
-      // Drive Boiler 1's brass side valve wheel ONLY during the two downward power strokes (Crank #1 & Crank #2)!
-      const powerStroke = (cycle > 0.01 && cycle < 0.17) || (cycle > 0.29 && cycle < 0.45);
-      if (!happy && powerStroke) {
-        const delta = wAngle - prevWrenchAngle;
-        if (delta > 0) {
-          valveAngle -= delta * 1.15;
-          callbacks?.setSideValveAngle?.(valveAngle);
-        }
+      // The jaw bites on the way down, turning the valve with it, and slips free on the way back
+      const turn = wAngle - prevWrenchAngle;
+      if (turn > 0 && cycle < 0.5) {
+        valveAngle += turn;
+        callbacks?.setSideValveAngle?.(valveAngle);
       }
       prevWrenchAngle = wAngle;
+      wrenchBody.rotation.z = wAngle;
 
-      // Rock-steady poised stance angled gently along the ladder (+9 deg) with clear breathing room at the valve
-      const breath = Math.sin(tSec * 2.2) * 0.01;
-      b[0].position.set(0, ladderAnchors ? 0.31 : 0.34, 0);
-      b[0].rotation.set(ladderAnchors ? 0.04 : 0, 0, 0);
-      b[1].rotation.set((ladderAnchors ? 0.08 : 0.05) + breath * 0.4, 0, 0);
-      b[2].rotation.set((ladderAnchors ? 0.04 : 0.04) + (happy ? -0.05 : chestPull * 0.5) - breath * 0.3, happy ? -0.25 : 0, 0);
+      const breath = Math.sin(tSec * 2.2) * 0.012;
+      const pull = drop * (1 - happy);
+      b[0].position.set(0, pelvisY - pull * 0.6 - jolt * 0.04, 0);
+      b[0].rotation.set(0.04 + pull * 1.2, 0, 0);
+      b[1].rotation.set(0.07 + pull * 2 + breath * 0.4 - jolt * 0.12, happy * -0.12, happy * Math.sin(tSec * 3.6) * 0.04);
+      b[2].rotation.set(0.04 + pull * 1.5 - breath * 0.3 - happy * 0.04, happy * -0.16, 0);
 
-      b[3].rotation.y = damp(b[3].rotation.y, happy ? -0.25 : hYaw * 0.4, 8, dtSec);
-      b[4].rotation.y = damp(b[4].rotation.y, startle ? -0.75 : happy ? -0.35 : hYaw * 0.6 + state.lookX * 0.18, 9, dtSec);
-      b[4].rotation.x = damp(b[4].rotation.x, startle ? -0.22 : happy ? -0.08 : hPitch + state.lookY * 0.12, 9, dtSec);
+      // Petted, the engineer turns to the viewer and waves
+      gaze.update(
+        dtSec,
+        lerp(hYaw, -0.95, happy),
+        lerp(hPitch, -0.02, happy) - jolt * 0.3,
+        state.look,
+        (state.attention ?? 0) * 0.7 * (1 - happy)
+      );
+      b[4].rotation.z = happy * (0.14 + Math.sin(tSec * 3.6) * 0.08);
 
-      // Keep wrench strictly aligned with Boiler 1's camera-facing valve plane (world Z rotation, zero diagonal wobble!)
+      // Camera-side paw: on the wrench handle, or up beside the ear to wave
       root.updateMatrixWorld(true);
-      if (valveWorldPos) {
-        tmpW.copy(valveWorldPos);
-        tmpW.z += 0.055; // sits crisply on the front hex nut of the valve wheel
-        worldToLocalTarget(root, tmpW, wrenchPivot.position);
-        // Counter-rotate root.rotation.y so wrenchPivot aligns cleanly with world X-Y screen plane!
-        wrenchPivot.rotation.set(0, -root.rotation.y, 0);
-      } else {
-        // Standalone crew-preview.html showcase pose
-        wrenchPivot.position.set(-0.24, 0.56, 0.36);
-        wrenchPivot.rotation.set(0, -Math.PI * 0.5, 0);
-      }
-      wrenchBody.rotation.set(0, 0, happy ? -0.65 + Math.sin(tSec * 10) * 0.28 : wAngle);
-      if (happy) wrenchPivot.position.y += 0.16;
-      wrenchPivot.updateMatrixWorld(true);
-
-      // Exact 4-Limb IK:
-      // 1) Camera-side LEFT paw (b[7], b[8]) locked directly onto the visible wrench handle!
       wrenchGripMarker.getWorldPosition(tmpW);
       worldToLocalTarget(b[2], tmpW, tmpL);
+      tmpL.lerp(tmpW.set(waveAt.x + Math.sin(tSec * 11) * 0.06, waveAt.y, waveAt.z), happy);
       solveTwoBoneIK(b[7], b[8], lUpperRest, lLowerRest, tmpL, lArmPole);
 
-      // 2) Ladder-side RIGHT paw (b[9], b[10]) grips the ladder rail steadily for balance!
-      if (ladderAnchors?.supportHand) {
-        tmpW.copy(ladderAnchors.supportHand);
-      } else {
-        tmpW.set(0.22, 0.58, 0.24).applyMatrix4(root.matrixWorld);
-      }
-      worldToLocalTarget(b[2], tmpW, tmpL);
+      // Ladder-side paw and both feet never leave the rungs
+      worldToLocalTarget(b[2], root.localToWorld(tmpW.copy(supportHand)), tmpL);
       solveTwoBoneIK(b[9], b[10], rUpperRest, rLowerRest, tmpL, rArmPole);
-
-      // 3) Both feet planted squarely & steadily on Rung #5!
-      if (ladderAnchors?.leftFoot && ladderAnchors?.rightFoot) {
-        tmpW.copy(ladderAnchors.leftFoot);
-        worldToLocalTarget(b[0], tmpW, tmpL);
-        solveTwoBoneIK(b[11], b[12], lThighRest, lShinRest, tmpL, kneePole);
-
-        tmpW.copy(ladderAnchors.rightFoot);
-        worldToLocalTarget(b[0], tmpW, tmpL);
-        solveTwoBoneIK(b[13], b[14], rThighRest, rShinRest, tmpL, kneePole);
-      } else {
-        tmpW.set(-0.11, 0.04, 0.06).applyMatrix4(root.matrixWorld);
-        worldToLocalTarget(b[0], tmpW, tmpL);
-        solveTwoBoneIK(b[11], b[12], lThighRest, lShinRest, tmpL, kneePole);
-
-        tmpW.set(0.11, 0.04, 0.06).applyMatrix4(root.matrixWorld);
-        worldToLocalTarget(b[0], tmpW, tmpL);
-        solveTwoBoneIK(b[13], b[14], rThighRest, rShinRest, tmpL, kneePole);
+      for (const { hip, knee, foot, thighRest, shinRest } of legs) {
+        worldToLocalTarget(b[0], root.localToWorld(tmpW.copy(foot)), tmpL);
+        solveTwoBoneIK(hip, knee, thighRest, shinRest, tmpL, kneePole);
       }
 
-      const effort = !happy && powerStroke ? 0.12 : 0;
-      b[5].rotation.z = startle ? 0.2 : -effort;
-      b[6].rotation.z = startle ? -0.2 : effort;
+      const strain = pull * 3;
+      const alert = startle * 0.2 + happy * 0.12;
+      b[5].rotation.z = alert - strain - earFlick(tSec, 0.33) * 0.32;
+      b[6].rotation.z = -alert + strain + earFlick(tSec, 0.85) * 0.32;
 
-      waveTailBones(tailBones, tSec, happy ? 4.5 : 1.5, happy ? 0.2 : 0.09, 0.05, -0.08);
-      setEyeState(eyes, blinkFactor(tSec, 3.0, 4.7), happy, startle);
+      tailPhase += dtSec * lerp(1.5, 4.5, happy);
+      waveTail(tailBones, tailPhase, lerp(0.12, 0.2, happy), 0.06, -0.08 + jolt * 0.4);
+      poseEyes(eyes, { blink: blinkFactor(tSec, 3.0, 4.7), smile: happy, wide: startle, ...gaze.eyes });
     },
   };
 }
@@ -1032,48 +1179,71 @@ async function createSleeper(mats, meshUrl) {
   const b = rig.bones;
   // Bones: 0:root, 1:ribcage, 2:head(0.03,0.20,0.21), 3:l_ear, 4:r_ear, 5..7:tail0..2
 
-  // Recessed sleek eyes whose matte charcoal lids (0x28354b) blend seamlessly into her charcoal fur when sleeping!
-  const { eyes } = attachCatFaceDetails(b[2], new THREE.Vector3(0, 0.015, -0.008), 0.78, 0x10f5a8, 0x28354b, 0xc07a90);
+  const { eyes } = attachCatFaceDetails(b[2], new THREE.Vector3(0, 0.015, -0.008), 0.78, 0x10f5a8, makeLidMaterial(0x34455f, rig), 0xc07a90);
 
   const hit = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 10), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.y = 0.25;
   root.add(hit);
   tagInteractive(root, { act: "pet", id: "sleeper", label: "Pet the Sleeping Boiler Cat" });
 
+  const moods = createMoods();
+  // Slow springs: a sleeping head rolls and resettles, it never snaps
+  const headYaw = createSpring(4);
+  const headRoll = createSpring(3);
+  const local = new THREE.Vector3();
+  let breath = 0;
+  let snored = false;
+  let tailPhase = 0;
+
   return {
     root,
     anchor: new THREE.Vector3(6.85, 4.92, -0.52),
-    update(tSec, dtSec, state) {
-      const happy = state.happy;
-      const startle = state.startle;
+    update(tSec, dtSec, state, callbacks) {
+      moods.update(state, dtSec);
+      const { happy, startle, jolt } = moods;
+      const awake = Math.min(1, startle + happy * 0.4);
 
-      // Realistic asymmetric cat sleep breath: gentle inhale -> warm pause -> relaxed exhale (ONLY on ribcage bone!)
-      const breathPhase = ((tSec * 0.28) % 1 + 1) % 1;
-      const inhale = Math.pow(0.5 - 0.5 * Math.cos(breathPhase * Math.PI * 2), 1.6);
-      const purrVib = happy ? Math.sin(tSec * 28) * 0.008 : 0;
-      b[1].position.y = rig.restLocalPos[1].y + inhale * 0.026 + purrVib;
-      b[1].scale.set(1 + inhale * 0.055, 1 + inhale * 0.11, 1 + inhale * 0.04);
+      // Asleep, a long inhale, a pause and a slow sigh; awake, quicker and shallower
+      breath = (breath + dtSec * lerp(0.26, 0.6, awake)) % 1;
+      const inhale = Math.pow(0.5 - 0.5 * Math.cos(breath * Math.PI * 2), 1.6);
+      const depth = lerp(1, 0.55, awake);
+      const purr = happy * Math.sin(tSec * 60) * 0.004;
+      b[1].position.y = rig.restLocalPos[1].y + inhale * 0.034 * depth + purr;
+      b[1].scale.set(1 + inhale * 0.06 * depth, 1 + inhale * 0.16 * depth, 1 + inhale * 0.05 * depth);
+      if (breath < 0.5) snored = false;
+      else if (!snored && breath > 0.6) {
+        snored = true;
+        if (awake < 0.1) callbacks?.onSnore?.();
+      }
 
-      // Head stays peacefully nestled on tucked paws while breathing; lifts smoothly on pet or snaps up on whistle!
-      const headY = rig.restLocalPos[2].y + (startle ? 0.11 : happy ? 0.03 : 0);
-      b[2].position.y = damp(b[2].position.y, headY, 9, dtSec);
-      b[2].rotation.x = damp(b[2].rotation.x, startle ? -0.32 : happy ? -0.08 : 0.12 + inhale * 0.03, 7, dtSec);
-      b[2].rotation.y = damp(b[2].rotation.y, startle ? -0.55 : happy ? Math.sin(tSec * 2.2) * 0.16 : -0.1, 6, dtSec);
-      b[2].rotation.z = damp(b[2].rotation.z, happy ? Math.sin(tSec * 1.8) * 0.08 : 0.06, 6, dtSec);
+      // Now and then the head rolls over to the other side; a whistle brings it up to look
+      let lookYaw = 0;
+      if (state.look && startle > 0.05) {
+        worldToLocalTarget(root, state.look, local).sub(b[2].position);
+        lookYaw = clamp(Math.atan2(local.x, local.z), -0.8, 0.8);
+      }
+      const [roll] = glance(tSec, 0.5, 9);
+      headYaw.step(lerp(lerp(-0.1, Math.sin(tSec * 2.2) * 0.2, happy), lookYaw, Math.min(1, startle)), dtSec);
+      headRoll.step(lerp(0.05 + roll * 0.1, Math.sin(tSec * 1.8) * 0.14, happy) * (1 - Math.min(1, startle)), dtSec);
+      b[2].position.y = rig.restLocalPos[2].y + inhale * 0.008 + happy * 0.035 + startle * 0.09 + purr;
+      b[2].rotation.set(
+        0.12 + inhale * 0.05 * depth - happy * 0.2 - startle * 0.4 - jolt * 0.2,
+        headYaw.value,
+        headRoll.value
+      );
 
-      // Subtle periodic dream ear twitches
-      const twitch = Math.pow(Math.max(0, Math.sin(tSec * 0.65)), 32) * 0.36;
-      b[3].rotation.z = startle ? 0.24 : -0.06 - twitch;
-      b[4].rotation.z = startle ? -0.24 : 0.06;
+      const alert = startle * 0.24 + happy * 0.1;
+      b[3].rotation.z = -0.06 + alert - earFlick(tSec, 0.15, 3.1) * 0.4;
+      b[4].rotation.z = 0.06 - alert + earFlick(tSec, 0.65, 3.7) * 0.4;
 
-      // Lazy curled tail-tip flick
-      b[5].rotation.y = Math.sin(tSec * 0.8) * 0.04;
-      b[6].rotation.y = Math.sin(tSec * 1.2 - 0.8) * (happy ? 0.16 : 0.07);
-      b[7].rotation.y = Math.sin(tSec * (happy ? 3.2 : 1.3) - 1.4) * (happy ? 0.24 : 0.12);
-      b[7].rotation.x = Math.max(0, Math.sin(tSec * 1.1)) * 0.08;
+      // Only the tail tip is ever really awake
+      tailPhase += dtSec * lerp(1.2, 3.2, happy);
+      b[5].rotation.y = Math.sin(tailPhase * 0.7) * 0.05;
+      b[6].rotation.y = Math.sin(tailPhase - 0.8) * lerp(0.08, 0.18, happy);
+      b[7].rotation.y = Math.sin(tailPhase * 1.1 - 1.4) * lerp(0.16, 0.3, happy);
+      b[7].rotation.x = Math.max(0, Math.sin(tailPhase * 0.9)) * 0.12;
 
-      const sleepy = startle ? 0 : happy ? 0.65 : 1.0;
-      setEyeState(eyes, 0, happy && !startle, startle, sleepy);
+      poseEyes(eyes, { blink: 1 - Math.min(1, startle), smile: happy * (1 - Math.min(1, startle)), wide: startle * 0.6 });
     },
   };
 }
@@ -1091,9 +1261,10 @@ async function createPilot(mats, pilotMount, meshUrl) {
   //        7..8:l_arm, 9..10:r_arm, 11..12:tail0..1
 
   // Head attachments (head bone rest (0, 0.59, 0.04))
+  const lidMat = makeLidMaterial(0xc08a58, rig);
   const eyes = [];
   for (const side of [-1, 1]) {
-    const eye = makeEye(0x28f0ff, 0.76, false, 0xa8743e);
+    const eye = makeEye(0x28f0ff, 0.76, false, lidMat);
     eye.group.position.set(side * 0.084, 0.035, 0.152);
     eye.group.rotation.y = side * 0.22;
     b[4].add(eye.group);
@@ -1103,7 +1274,7 @@ async function createPilot(mats, pilotMount, meshUrl) {
     new THREE.SphereGeometry(0.036, 10, 8),
     new THREE.MeshPhysicalMaterial({ color: 0x11151d, roughness: 0.12, clearcoat: 1.0 })
   );
-  wetNose.position.set(0, -0.012, 0.258);
+  wetNose.position.set(0, -0.004, 0.292);
   b[4].add(wetNose);
 
   // Leather aviator flight helmet with side ear-flaps, brass snap studs & optical goggles
@@ -1120,7 +1291,7 @@ async function createPilot(mats, pilotMount, meshUrl) {
     snap.position.set(side * 0.20, -0.04, 0.01);
     b[4].add(snap);
   }
-  const goggles = buildGoggles(mats.gold, mats.cyanGlow, 0.78);
+  const goggles = buildGoggles(mats.gold, mats.cyanGlow, 0.78, () => 0.178);
   goggles.position.set(0, 0.12, 0.0);
   goggles.rotation.x = -0.28;
   b[4].add(goggles);
@@ -1209,64 +1380,78 @@ async function createPilot(mats, pilotMount, meshUrl) {
   const rLowerRest = new THREE.Vector3(0.01, -0.08, 0.11);
   const lPole = new THREE.Vector3(-0.65, -0.5, -0.55);
   const rPole = new THREE.Vector3(0.65, -0.5, -0.55);
+  const waveAt = new THREE.Vector3(0.25, 0.24, 0.13); // beside the ear, in chest space
   const tmpW = new THREE.Vector3();
   const tmpL = new THREE.Vector3();
+
+  const moods = createMoods();
+  const gaze = createGaze(b[3], b[4], { speed: 5 });
+  let wagPhase = 0;
 
   return {
     root,
     update(tSec, dtSec, state) {
-      const happy = state.happy;
-      const startle = state.startle;
+      moods.update(state, dtSec);
+      const { happy, startle, jolt } = moods;
 
-      // Active smooth steering inputs driving helm wheel + throttle lever + subtle banking torso torque!
-      const steer = Math.sin(tSec * 1.15) * 0.45 + Math.sin(tSec * 0.43) * 0.22;
+      // Two slow sines never quite repeat, so the course corrections look deliberate
+      const steer = (Math.sin(tSec * 1.15) * 0.5 + Math.sin(tSec * 0.43) * 0.3) * (1 - happy * 0.7);
       helm.rotation.z = steer;
       throttleLever.rotation.x = 0.25 + Math.sin(tSec * 0.72) * 0.28;
 
-      b[1].rotation.set(0.04, steer * 0.14, -steer * 0.1);
-      b[2].rotation.set(0.05, steer * 0.16, -steer * 0.08);
-      b[3].rotation.y = Math.sin(tSec * 0.85) * 0.14;
-      b[4].rotation.y = Math.sin(tSec * 0.85) * 0.28 + state.lookX * 0.22;
-      b[4].rotation.x = (happy ? -0.14 + Math.sin(tSec * 14) * 0.07 : 0.04) + state.lookY * 0.14;
+      const breath = Math.sin(tSec * 2.7) * 0.015;
+      b[0].position.y = 0.1 + jolt * 0.03 + happy * Math.abs(Math.sin(tSec * 7)) * 0.012;
+      b[1].rotation.set(0.04 + breath, steer * 0.14, -steer * 0.13);
+      b[2].rotation.set(0.05 - breath - jolt * 0.12, steer * 0.16, -steer * 0.1);
 
-      const windBob = Math.sin(tSec * 8.5) * 0.08;
-      b[5].rotation.z = -windBob;
-      b[6].rotation.z = windBob;
-      b[11].rotation.y = Math.sin(tSec * (happy ? 22 : 6.5)) * (happy ? 0.45 : 0.22);
-      b[12].rotation.y = Math.sin(tSec * (happy ? 22 : 6.5) - 0.6) * (happy ? 0.5 : 0.25);
+      // Scans the horizon and leans over the rail to check the workshop below
+      const [gx, gy] = glance(tSec, 0.81, 2.9);
+      gaze.update(
+        dtSec,
+        lerp(gx * 0.7 + steer * 0.2, -0.1, happy),
+        lerp(0.12 + gy * 0.3, -0.12, happy) - jolt * 0.3,
+        state.look,
+        (state.attention ?? 0) * 0.85
+      );
+      b[4].rotation.z = steer * 0.12 + happy * Math.sin(tSec * 4.2) * 0.14;
 
-      // Exact 2-Bone Arm IK: Left paw works the brass throttle lever; right paw steers the helm rim (or waves!)
+      // Ears and scarf stream in the same gusting headwind
+      const gust = 0.75 + 0.25 * Math.sin(tSec * 0.9);
+      const flap = Math.sin(tSec * 8.5) * 0.09 * gust;
+      b[5].rotation.z = -flap - 0.1 * gust - startle * 0.3;
+      b[6].rotation.z = flap + 0.1 * gust + startle * 0.3;
+      wagPhase += dtSec * lerp(6.5, 22, happy);
+      b[11].rotation.y = Math.sin(wagPhase) * lerp(0.22, 0.45, happy);
+      b[12].rotation.y = Math.sin(wagPhase - 0.6) * lerp(0.25, 0.5, happy);
+
+      // Left paw works the throttle; right paw steers, or lets go of the helm to wave
       root.updateMatrixWorld(true);
       throttleGrip.getWorldPosition(tmpW);
       worldToLocalTarget(b[2], tmpW, tmpL);
       solveTwoBoneIK(b[7], b[8], lUpperRest, lLowerRest, tmpL, lPole);
 
-      if (happy) {
-        tmpL.set(0.24 + Math.sin(tSec * 15) * 0.08, 0.26, 0.12);
-        solveTwoBoneIK(b[9], b[10], rUpperRest, rLowerRest, tmpL, new THREE.Vector3(0.8, -0.4, -0.3));
-      } else {
-        helmGrip.getWorldPosition(tmpW);
-        worldToLocalTarget(b[2], tmpW, tmpL);
-        solveTwoBoneIK(b[9], b[10], rUpperRest, rLowerRest, tmpL, rPole);
-      }
+      helmGrip.getWorldPosition(tmpW);
+      worldToLocalTarget(b[2], tmpW, tmpL);
+      tmpL.lerp(tmpW.set(waveAt.x + Math.sin(tSec * 12) * 0.07, waveAt.y, waveAt.z), happy);
+      solveTwoBoneIK(b[9], b[10], rUpperRest, rLowerRest, tmpL, rPole);
 
       for (let i = 0; i < scarfSegs.length; i++) {
-        scarfSegs[i].rotation.y = Math.sin(tSec * 9.5 - i * 0.9) * (0.22 + i * 0.08);
-        scarfSegs[i].rotation.x = Math.cos(tSec * 7.2 - i * 0.8) * 0.12;
+        scarfSegs[i].rotation.y = Math.sin(tSec * 9.5 - i * 0.9) * (0.2 + i * 0.1) * gust;
+        scarfSegs[i].rotation.x = Math.cos(tSec * 7.2 - i * 0.8) * 0.14 + (1 - gust) * 0.5;
       }
-      setEyeState(eyes, blinkFactor(tSec, 1.8, 3.9), happy, startle);
+      poseEyes(eyes, { blink: blinkFactor(tSec, 1.8, 3.9), smile: happy, wide: startle, ...gaze.eyes });
     },
   };
 }
 
 // Resolve binary sculpted mesh URLs relative to js/crew3d.js (works from both / and /scripts/crew-preview.html!)
 const CREW_URLS = {
-  stoker: new URL("../assets/crew/stoker.bin?v=1d0c85e3bf4a", import.meta.url).href,
-  operator: new URL("../assets/crew/operator.bin?v=1d0c85e3bf4a", import.meta.url).href,
-  kitten: new URL("../assets/crew/kitten.bin?v=1d0c85e3bf4a", import.meta.url).href,
-  engineer: new URL("../assets/crew/engineer.bin?v=1d0c85e3bf4a", import.meta.url).href,
-  sleeper: new URL("../assets/crew/sleeper.bin?v=1d0c85e3bf4a", import.meta.url).href,
-  pilot: new URL("../assets/crew/pilot.bin?v=1d0c85e3bf4a", import.meta.url).href,
+  stoker: new URL("../assets/crew/stoker.bin?v=408023c18ce7", import.meta.url).href,
+  operator: new URL("../assets/crew/operator.bin?v=408023c18ce7", import.meta.url).href,
+  kitten: new URL("../assets/crew/kitten.bin?v=408023c18ce7", import.meta.url).href,
+  engineer: new URL("../assets/crew/engineer.bin?v=408023c18ce7", import.meta.url).href,
+  sleeper: new URL("../assets/crew/sleeper.bin?v=408023c18ce7", import.meta.url).href,
+  pilot: new URL("../assets/crew/pilot.bin?v=408023c18ce7", import.meta.url).href,
 };
 
 export async function buildCrew3D(scene, workshop) {

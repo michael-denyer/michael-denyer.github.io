@@ -43,7 +43,8 @@ js/shaders.js               custom GLSL aurora, plasma, conduit, flame, and god-
 js/textures.js              procedural basalt/stone/metal/fur PBR maps, gauges, plaques
 js/crew3d.js                sculpted SkinnedMesh cats and dogs with 2-bone IK animation
 js/crew-rig.js              binary SkinnedMesh loader, 2-bone analytical IK, spline sampler
-js/crew-animation.js        continuous chase physics and shared kinematic envelopes
+js/crew-animation.js        chase physics, damped springs, and blink/bark/Morse envelopes
+js/crew-gait.js             kitten footfall planner: planted paws, trot and gallop
 js/effects3d.js             3D particles, acoustic ripples, steam plumes, parachuted PR crates
 js/split-flap.js            per-character Solari repo display and expanded hover preview card
 js/audio.js                 cathedral-reverb Web Audio synth + dog-bark.wav playback
@@ -52,7 +53,9 @@ js/data.js                  live GitHub data with public-only filtering and fall
 
 For an up-close turntable of all six 3D crew members with interactive pose controls,
 open `/scripts/crew-preview.html` on the local server. Run `node scripts/check-crew.mjs`
-to check chase continuity, turning, and pause.
+to drive the real rigs in Node and check that paws stay planted, joints never snap when a
+reaction starts or ends, clothing covers the fur, and pause holds the pose. After changing a
+sculpt, run `node scripts/build-crew-models.mjs` to rebuild `assets/crew/*.bin`.
 
 `npm ci --ignore-scripts && npm run lint` runs ESLint over the `.js` and `.mjs`
 files. Before publishing edits, run `node scripts/version-assets.mjs` to stamp every

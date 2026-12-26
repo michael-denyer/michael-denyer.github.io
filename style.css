@@ -524,6 +524,14 @@ input:focus-visible {
 .echo-emerald::after {
   background: linear-gradient(90deg, transparent, #20f5b0, transparent);
 }
+.echo-snore {
+  color: rgba(198, 220, 240, 0.72);
+  font-size: 12px;
+  text-transform: none;
+}
+.echo-snore::after {
+  display: none;
+}
 
 /* Whisper-thin frosted hover tag */
 #hover-tip {
