@@ -1,6 +1,6 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=38dfb94b9ef7";
-import { createAstrolabeDialTexture } from "./textures.js?v=38dfb94b9ef7";
-import { createCathedralWindowGlassMaterial, createWatchGlassMaterial } from "./shaders.js?v=38dfb94b9ef7";
+import * as THREE from "../vendor/three-bundle.min.js?v=91898eb03b81";
+import { createAstrolabeDialTexture } from "./textures.js?v=91898eb03b81";
+import { createCathedralWindowGlassMaterial, createWatchGlassMaterial } from "./shaders.js?v=91898eb03b81";
 
 const UP = new THREE.Vector3(0, 1, 0);
 

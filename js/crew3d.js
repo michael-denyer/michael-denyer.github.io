@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=38dfb94b9ef7";
+import * as THREE from "../vendor/three-bundle.min.js?v=91898eb03b81";
 import {
   barkEnvelope,
   blinkFactor,
@@ -6,14 +6,14 @@ import {
   earFlick,
   glance,
   morsePress,
-} from "./crew-animation.js?v=38dfb94b9ef7";
-import { createGait, smoothstep } from "./crew-gait.js?v=38dfb94b9ef7";
+} from "./crew-animation.js?v=91898eb03b81";
+import { createGait, smoothstep } from "./crew-gait.js?v=91898eb03b81";
 import {
   loadSkinnedAnimal,
   sampleCyclicKeyframes,
   solveTwoBoneIK,
   worldToLocalTarget,
-} from "./crew-rig.js?v=38dfb94b9ef7";
+} from "./crew-rig.js?v=91898eb03b81";
 
 const { clamp, lerp } = THREE.MathUtils;
 
@@ -32,7 +32,7 @@ const LIDS = {
 };
 
 // Stylized eye for the carved orbital sockets. The ball turns with the gaze; the lids are two
-// half-shells in the coat's own material whose dark rims draw the lash line when they meet.
+// half-shells in a coat-matched material whose dark rims draw the lash line when they meet.
 function makeEye(irisHex, scale, slitPupil, lidMat) {
   const group = new THREE.Group();
   const ball = new THREE.Group();
@@ -121,7 +121,7 @@ function makeLidMaterial(color, rig) {
   return new THREE.MeshPhysicalMaterial({ color, roughness, sheen, sheenRoughness, sheenColor });
 }
 
-function poseEyes(eyes, { blink = 0, smile = 0, wide = 0, gazeX = 0, gazeY = 0 }) {
+function poseEyes(eyes, { blink, smile, wide, gazeX = 0, gazeY = 0 }) {
   const lid = (i) => {
     const relaxed = lerp(lerp(LIDS.open[i], LIDS.wide[i], wide), LIDS.smile[i], smile);
     return lerp(relaxed, LIDS.shut[i], blink * (1 - smile));
@@ -137,7 +137,8 @@ function poseEyes(eyes, { blink = 0, smile = 0, wide = 0, gazeX = 0, gazeY = 0 }
   }
 }
 
-// Smoothed 0..1 weights for the reactions. `jolt` is the first flinch of a startle, gone in half a second.
+// Smoothed weights for the reactions: 0..1, except that `startle` overshoots 1 before it settles.
+// `jolt` is the first flinch of a startle, gone in half a second.
 function createMoods() {
   const happy = createSpring(9);
   const alarm = createSpring(20, 0.6);
@@ -164,7 +165,7 @@ function createGaze(neck, head, { yaw: maxYaw = 0.85, pitch: maxPitch = 0.45, sp
   return {
     eyes: { gazeX: 0, gazeY: 0 },
     // `restYaw`/`restPitch` come from the animal's own task; `point` is a world position to attend to
-    update(dtSec, restYaw, restPitch, point, attention = 0) {
+    update(dtSec, restYaw, restPitch, point, attention) {
       let wantYaw = restYaw;
       let wantPitch = restPitch;
       if (point && attention > 0) {
@@ -505,8 +506,8 @@ async function createStoker(mats, meshUrl) {
     ...leg,
     thighRest: new THREE.Vector3(leg.side * 0.01, -0.17, 0.01),
     shinRest: new THREE.Vector3(0, -0.15, 0.06),
-    pole: new THREE.Vector3(),
   }));
+  const kneePole = new THREE.Vector3();
   const COAL_STANCE = 0.14;
   const FIRE_STANCE = -0.5;
 
@@ -618,7 +619,7 @@ async function createStoker(mats, meshUrl) {
       worldToLocalTarget(b[2], tmpW, tmpL);
       solveTwoBoneIK(b[10], b[11], rUpperRest, rLowerRest, tmpL, rArmPole);
 
-      for (const { hip, knee, side, toFire, toCoal, thighRest, shinRest, pole } of legs) {
+      for (const { hip, knee, side, toFire, toCoal, thighRest, shinRest } of legs) {
         const out = smoothstep(toFire[0], toFire[1], cycle);
         const back = smoothstep(toCoal[0], toCoal[1], cycle);
         const yaw = lerp(COAL_STANCE, FIRE_STANCE, out - back);
@@ -628,7 +629,7 @@ async function createStoker(mats, meshUrl) {
         tmpW.set(side * 0.17 * c + 0.08 * s, 0.04 + lift, -side * 0.17 * s + 0.08 * c).applyMatrix4(root.matrixWorld);
         worldToLocalTarget(b[0], tmpW, tmpL);
         const knees = yaw - b[0].rotation.y;
-        solveTwoBoneIK(hip, knee, thighRest, shinRest, tmpL, pole.set(Math.sin(knees), 0.15, Math.cos(knees)));
+        solveTwoBoneIK(hip, knee, thighRest, shinRest, tmpL, kneePole.set(Math.sin(knees), 0.15, Math.cos(knees)));
       }
 
       poseEyes(eyes, {
@@ -889,8 +890,7 @@ async function createKitten(mats, meshUrl) {
     pole.subVectors(ankle, leg.upper.position);
     pole.set(leg.side * 0.03, leg.hind ? pole.z : -pole.z, leg.hind ? -pole.y : pole.y);
     solveTwoBoneIK(leg.upper, leg.lower, leg.upperRest, leg.lowerRest, ankle, pole);
-    root.getWorldQuaternion(parentTurn);
-    pawTurn.premultiply(parentTurn);
+    pawTurn.premultiply(root.getWorldQuaternion(parentTurn));
     leg.upper.parent.getWorldQuaternion(parentTurn).multiply(leg.upper.quaternion).multiply(leg.lower.quaternion);
     leg.paw.quaternion.copy(parentTurn.invert()).multiply(pawTurn);
   }
@@ -907,7 +907,8 @@ async function createKitten(mats, meshUrl) {
       const { happy, startle, jolt } = moods;
 
       gait ??= createGait(homes, { x: xWorld, yaw: yaw.value, velocity });
-      yaw.step(dir >= 0 ? Math.PI / 2 : -Math.PI / 2, dtSec);
+      const facing = dir >= 0 ? Math.PI / 2 : -Math.PI / 2;
+      yaw.step(facing, dtSec);
       gait.step(dtSec, { x: xWorld, yaw: yaw.value, velocity, yawRate: yaw.velocity });
       turnRig.rotation.y = yaw.value;
       shadowTurn.rotation.y = yaw.value;
@@ -931,7 +932,7 @@ async function createKitten(mats, meshUrl) {
       const bodyY =
         0.334 - going * 0.018 - turning * 0.02 + trot * 0.01 * gait.wave(2, 0.25) + run * 0.03 * gait.wave(2, 0.37) + reach * 0.035 + hop;
       const sway = trot * 0.06 * gait.wave(1);
-      const curve = clamp((dir >= 0 ? 1 : -1) * Math.PI * 0.5 - yaw.value, -0.6, 0.6) * 0.5;
+      const curve = clamp(facing - yaw.value, -0.6, 0.6) * 0.5;
 
       b[0].position.set(0, bodyY, 0);
       b[0].rotation.set(pitch, 0, clamp(yaw.velocity * 0.025, -0.2, 0.2));
@@ -983,7 +984,7 @@ async function createEngineer(mats, meshUrl, valveWorldPos = null, ladderAnchors
   root.add(rig.mesh);
   const b = rig.bones;
   // Bones: 0:pelvis, 1:spine, 2:chest, 3:neck, 4:head, 5:l_ear, 6:r_ear,
-  //        7..8:l_arm (camera-side!), 9..10:r_arm (ladder side), 11..12:l_leg, 13..14:r_leg, 15..19:tail0..4
+  //        7..8:l_arm (camera side), 9..10:r_arm (ladder side), 11..12:l_leg, 13..14:r_leg, 15..19:tail0..4
 
   // Head bone rest (0, 0.91, 0.05); sculpt center (0, 0.915, 0.05)
   const { eyes } = attachCatFaceDetails(b[4], new THREE.Vector3(0, 0.005, 0), 0.92, 0xffc638, makeLidMaterial(0xe8944a, rig));
@@ -1201,6 +1202,7 @@ async function createSleeper(mats, meshUrl) {
     update(tSec, dtSec, state, callbacks) {
       moods.update(state, dtSec);
       const { happy, startle, jolt } = moods;
+      const alarm = Math.min(1, startle);
       const awake = Math.min(1, startle + happy * 0.4);
 
       // Asleep, a long inhale, a pause and a slow sigh; awake, quicker and shallower
@@ -1223,8 +1225,8 @@ async function createSleeper(mats, meshUrl) {
         lookYaw = clamp(Math.atan2(local.x, local.z), -0.8, 0.8);
       }
       const [roll] = glance(tSec, 0.5, 9);
-      headYaw.step(lerp(lerp(-0.1, Math.sin(tSec * 2.2) * 0.2, happy), lookYaw, Math.min(1, startle)), dtSec);
-      headRoll.step(lerp(0.05 + roll * 0.1, Math.sin(tSec * 1.8) * 0.14, happy) * (1 - Math.min(1, startle)), dtSec);
+      headYaw.step(lerp(lerp(-0.1, Math.sin(tSec * 2.2) * 0.2, happy), lookYaw, alarm), dtSec);
+      headRoll.step(lerp(0.05 + roll * 0.1, Math.sin(tSec * 1.8) * 0.14, happy) * (1 - alarm), dtSec);
       b[2].position.y = rig.restLocalPos[2].y + inhale * 0.008 + happy * 0.035 + startle * 0.09 + purr;
       b[2].rotation.set(
         0.12 + inhale * 0.05 * depth - happy * 0.2 - startle * 0.4 - jolt * 0.2,
@@ -1243,7 +1245,7 @@ async function createSleeper(mats, meshUrl) {
       b[7].rotation.y = Math.sin(tailPhase * 1.1 - 1.4) * lerp(0.16, 0.3, happy);
       b[7].rotation.x = Math.max(0, Math.sin(tailPhase * 0.9)) * 0.12;
 
-      poseEyes(eyes, { blink: 1 - Math.min(1, startle), smile: happy * (1 - Math.min(1, startle)), wide: startle * 0.6 });
+      poseEyes(eyes, { blink: 1 - alarm, smile: happy * (1 - alarm), wide: startle * 0.6 });
     },
   };
 }
@@ -1445,12 +1447,12 @@ async function createPilot(mats, meshUrl) {
 
 // Resolve binary sculpted mesh URLs relative to js/crew3d.js (works from both / and /scripts/crew-preview.html!)
 const CREW_URLS = {
-  stoker: new URL("../assets/crew/stoker.bin?v=38dfb94b9ef7", import.meta.url).href,
-  operator: new URL("../assets/crew/operator.bin?v=38dfb94b9ef7", import.meta.url).href,
-  kitten: new URL("../assets/crew/kitten.bin?v=38dfb94b9ef7", import.meta.url).href,
-  engineer: new URL("../assets/crew/engineer.bin?v=38dfb94b9ef7", import.meta.url).href,
-  sleeper: new URL("../assets/crew/sleeper.bin?v=38dfb94b9ef7", import.meta.url).href,
-  pilot: new URL("../assets/crew/pilot.bin?v=38dfb94b9ef7", import.meta.url).href,
+  stoker: new URL("../assets/crew/stoker.bin?v=91898eb03b81", import.meta.url).href,
+  operator: new URL("../assets/crew/operator.bin?v=91898eb03b81", import.meta.url).href,
+  kitten: new URL("../assets/crew/kitten.bin?v=91898eb03b81", import.meta.url).href,
+  engineer: new URL("../assets/crew/engineer.bin?v=91898eb03b81", import.meta.url).href,
+  sleeper: new URL("../assets/crew/sleeper.bin?v=91898eb03b81", import.meta.url).href,
+  pilot: new URL("../assets/crew/pilot.bin?v=91898eb03b81", import.meta.url).href,
 };
 
 export async function buildCrew3D(scene, workshop) {

@@ -72,10 +72,10 @@ async function buildStage() {
   }
   const chase = newChase();
   const moth = new THREE.Vector3();
-  const callbacks = { onCoalTip() {}, setKeyDepression() {}, onKeyTap() {}, setSideValveAngle() {}, onSnore() {} };
-  const stage = { crew, meshes, time: 0 };
+  const stage = { meshes };
+  let time = 0;
   stage.step = (dt, { happy = false, startle = false, zoomie = false } = {}) => {
-    stage.time += dt;
+    time += dt;
     advanceChase(chase.gear, chase.kitten, dt * 1000, zoomie ? 216 : 90);
     workshop.airship.group.position.x += 0.72 * dt; // carries the pilot along
     const xWorld = trackToWorldX(chase.kitten.x);
@@ -83,10 +83,10 @@ async function buildStage() {
     moth.set(mothX, 0.62 + Math.exp(-(((mothX - xWorld) / 0.95) ** 2)) * 0.88, 2.06);
     const state = { happy, startle, woof: happy, look: moth, attention: 0 };
     for (const name of ['stoker', 'operator', 'engineer', 'sleeper', 'pilot']) {
-      crew[name].update(stage.time, dt, state, callbacks);
+      crew[name].update(time, dt, state);
     }
     const { dir, velocity } = chase.kitten;
-    crew.kitten.update(stage.time, dt, { ...state, xWorld, dir, velocity: velocity * WORLD_PER_TRACK, zoomie, mothPos: moth });
+    crew.kitten.update(time, dt, { ...state, xWorld, dir, velocity: velocity * WORLD_PER_TRACK, zoomie, mothPos: moth });
     scene.updateMatrixWorld(true);
   };
   stage.pose = () =>

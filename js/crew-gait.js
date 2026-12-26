@@ -1,6 +1,8 @@
 // Footfall planner for the kitten. A paw in stance keeps one fixed floor position while the body
 // travels over it; a paw in swing arcs from where it lifted to where the hip will be when it lands.
 
+import { damp } from "./crew-animation.js?v=91898eb03b81";
+
 const TAU = Math.PI * 2;
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrap = (x) => x - Math.floor(x);
@@ -18,14 +20,14 @@ const YAW_PER_CYCLE = 2.2; // radians the body may turn before every paw has ste
 /**
  * @param {Record<"fl"|"fr"|"hl"|"hr", [number, number]>} homes Paw rest [x, z] in body space.
  */
-export function createGait(homes, { x = 0, z = 0, yaw = 0, velocity = 0 } = {}) {
-  const gait = { phase: 0, run: 0, rate: MIN_RATE, feet: {} };
+export function createGait(homes, { x, yaw, velocity }) {
+  const gait = { phase: 0, run: 0, feet: {} };
 
   const homeAt = (name, bodyX, bodyYaw) => {
     const [hx, hz] = homes[name];
     const c = Math.cos(bodyYaw);
     const s = Math.sin(bodyYaw);
-    return [bodyX + hx * c + hz * s, z - hx * s + hz * c];
+    return [bodyX + hx * c + hz * s, hz * c - hx * s];
   };
 
   // Start mid-stride so the first frame, the only one shown with reduced motion, is a running pose
@@ -43,13 +45,12 @@ export function createGait(homes, { x = 0, z = 0, yaw = 0, velocity = 0 } = {}) 
   gait.step = (dt, { x: bodyX, yaw: bodyYaw, velocity: v, yawRate }) => {
     if (dt <= 0) return;
     const speed = Math.abs(v);
-    const target = smoothstep(1.15, 1.7, speed);
-    gait.run += (target - gait.run) * (1 - Math.exp(-dt * 6));
+    gait.run = damp(gait.run, smoothstep(1.15, 1.7, speed), 6, dt);
     const stride = lerp(TROT.stride, GALLOP.stride, gait.run);
     const duty = lerp(TROT.duty, GALLOP.duty, gait.run);
     const lift = lerp(TROT.lift, GALLOP.lift, gait.run);
-    gait.rate = Math.max(MIN_RATE, speed / stride, Math.abs(yawRate) / YAW_PER_CYCLE);
-    gait.phase = wrap(gait.phase + gait.rate * dt);
+    const rate = Math.max(MIN_RATE, speed / stride, Math.abs(yawRate) / YAW_PER_CYCLE);
+    gait.phase = wrap(gait.phase + rate * dt);
 
     for (const name of Object.keys(homes)) {
       const foot = gait.feet[name];
@@ -67,8 +68,8 @@ export function createGait(homes, { x = 0, z = 0, yaw = 0, velocity = 0 } = {}) 
       }
       const s = (u - duty) / (1 - duty);
       foot.u = s;
-      const untilLanding = ((1 - s) * (1 - duty)) / gait.rate;
-      const halfStance = duty / gait.rate / 2;
+      const untilLanding = ((1 - s) * (1 - duty)) / rate;
+      const halfStance = duty / rate / 2;
       const [lx, lz] = homeAt(name, bodyX + v * (untilLanding + halfStance), bodyYaw + yawRate * Math.min(0.12, untilLanding));
       const e = smooth(s);
       foot.x = lerp(foot.fromX, lx, e);
@@ -77,7 +78,7 @@ export function createGait(homes, { x = 0, z = 0, yaw = 0, velocity = 0 } = {}) 
     }
   };
 
-  /** Sine of the stride, `beats` per cycle, for body bob and spine flex. */
+  /** Sine of the stride, `beats` per cycle. */
   gait.wave = (beats, offset = 0) => Math.sin((gait.phase * beats + offset) * TAU);
   return gait;
 }

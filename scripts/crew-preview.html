@@ -22,10 +22,10 @@
 </div>
 <canvas id="study"></canvas>
 <script type="module">
-import * as THREE from '../vendor/three-bundle.min.js?v=38dfb94b9ef7';
-import { createWorkshopEnvMap } from '../js/workshop.js?v=38dfb94b9ef7';
-import { damp } from '../js/crew-animation.js?v=38dfb94b9ef7';
-import { buildCrew3D } from '../js/crew3d.js?v=38dfb94b9ef7';
+import * as THREE from '../vendor/three-bundle.min.js?v=91898eb03b81';
+import { createWorkshopEnvMap } from '../js/workshop.js?v=91898eb03b81';
+import { damp } from '../js/crew-animation.js?v=91898eb03b81';
+import { buildCrew3D } from '../js/crew3d.js?v=91898eb03b81';
 
 const canvas = document.getElementById('study');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -146,8 +146,8 @@ function tick(now) {
   camera.position.lerp(targetCam, 0.1);
   camera.lookAt(targetLook);
 
-  crew.stoker.update(t, dt, { woof: happy, startle }, {});
-  crew.operator.update(t, dt, { happy, startle, telegraphBoost: happy }, {});
+  crew.stoker.update(t, dt, { woof: happy, startle });
+  crew.operator.update(t, dt, { happy, startle, telegraphBoost: happy });
   crew.kitten.update(t, dt, { xWorld: kittenX, dir: 1, velocity: kittenVelocity, happy, zoomie: happy, startle });
   crew.kitten.root.position.x = kx;
   crew.engineer.update(t, dt, { happy, startle });

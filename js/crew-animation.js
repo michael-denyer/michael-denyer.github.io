@@ -71,7 +71,7 @@ function hash(n) {
 }
 
 // Blink envelope: 0 = open, 1 = shut. Lids drop faster than they lift, and some blinks come in pairs.
-export function blinkFactor(tSec, seed = 0, period = 4.2) {
+export function blinkFactor(tSec, seed, period) {
   const beat = tSec / period + seed;
   const i = Math.floor(beat);
   const t = (beat - i) * period - hash(i + seed) * period * 0.6;
@@ -84,13 +84,13 @@ export function blinkFactor(tSec, seed = 0, period = 4.2) {
 }
 
 // Idle point of interest as [yaw, pitch] in -1..1, held for a beat and then swapped for another
-export function glance(tSec, seed = 0, period = 2.6) {
+export function glance(tSec, seed, period) {
   const i = Math.floor(tSec / period + seed);
   return [hash(i + seed) * 2 - 1, hash(i + seed + 90) * 2 - 1];
 }
 
 // Occasional quick ear flick, 0..1
-export function earFlick(tSec, seed = 0, period = 1.9) {
+export function earFlick(tSec, seed, period = 1.9) {
   const beat = tSec / period + seed;
   const i = Math.floor(beat);
   if (hash(i + seed + 20) > 0.45) return 0;

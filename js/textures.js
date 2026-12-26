@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=38dfb94b9ef7";
+import * as THREE from "../vendor/three-bundle.min.js?v=91898eb03b81";
 
 const ARCH_FONT = '"SF Pro Display", "Inter", "Avenir Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 

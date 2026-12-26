@@ -1,11 +1,11 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=38dfb94b9ef7";
-import * as sfx from "./audio.js?v=38dfb94b9ef7";
-import { fallback, fetchLive } from "./data.js?v=38dfb94b9ef7";
-import { advanceChase, damp } from "./crew-animation.js?v=38dfb94b9ef7";
-import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=38dfb94b9ef7";
-import { buildCrew3D } from "./crew3d.js?v=38dfb94b9ef7";
-import { createEffects3D } from "./effects3d.js?v=38dfb94b9ef7";
-import { createSplitFlap } from "./split-flap.js?v=38dfb94b9ef7";
+import * as THREE from "../vendor/three-bundle.min.js?v=91898eb03b81";
+import * as sfx from "./audio.js?v=91898eb03b81";
+import { fallback, fetchLive } from "./data.js?v=91898eb03b81";
+import { advanceChase, damp } from "./crew-animation.js?v=91898eb03b81";
+import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=91898eb03b81";
+import { buildCrew3D } from "./crew3d.js?v=91898eb03b81";
+import { createEffects3D } from "./effects3d.js?v=91898eb03b81";
+import { createSplitFlap } from "./split-flap.js?v=91898eb03b81";
 
 const canvas = document.getElementById("scene");
 const hudLayer = document.getElementById("hud-layer");
@@ -319,7 +319,8 @@ function trigger(info) {
     effects.speak(workshop.whistle.ventPos.clone().add(new THREE.Vector3(0.75, 0.15, 0)), "tooot", "gold");
     effects.spawnSteam(workshop.whistle.ventPos, 14, 1.7);
     // Crisp sonic startle sparks over startled crew (no clunky overlapping badges)
-    for (const { anchor } of crew ? [crew.engineer, crew.operator, crew.kitten, crew.sleeper] : []) {
+    const startled = crew ? [crew.engineer, crew.operator, crew.kitten, crew.sleeper] : [];
+    for (const { anchor } of startled) {
       effects.spawnSparks(anchor.clone().add(new THREE.Vector3(0, 0.42, 0)), 6, 0xffd268, 1.8);
       effects.spawnSonicRing(anchor.clone().add(new THREE.Vector3(0, 0.35, 0)), 0xffd268, 1, 0.72);
     }
@@ -542,7 +543,7 @@ function frame(realTime) {
 
   // Update All Six Articulated 3D Animals
   const whistleActive = fx.whistle > nowMs;
-  if (crew) updateCrew(tSec, dtSec, { startle: whistleActive, telegraphBoost: telegraphBoost > 0, kittenX });
+  if (crew) updateCrew(tSec, dtSec, { startle: whistleActive, telegraphBoost, kittenX });
 
   // Update 3D GPU Particles, Acoustic Ripples, Parachutes & Editorial Sound Captions
   effects.update(tSec, dtSec, camera, window.innerWidth, window.innerHeight, {
