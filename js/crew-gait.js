@@ -1,7 +1,7 @@
 // Footfall planner for the kitten. A paw in stance keeps one fixed floor position while the body
 // travels over it; a paw in swing arcs from where it lifted to where the hip will be when it lands.
 
-import { damp } from "./crew-animation.js?v=c59c587707a9";
+import { damp } from "./crew-animation.js?v=ab1d1dd4d653";
 
 const TAU = Math.PI * 2;
 const lerp = (a, b, t) => a + (b - a) * t;

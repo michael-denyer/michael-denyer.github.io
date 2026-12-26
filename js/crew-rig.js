@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=c59c587707a9";
+import * as THREE from "../vendor/three-bundle.min.js?v=ab1d1dd4d653";
 
 // Shared tileable micro-fur height bump map for plush velvet coat shading across all sculpted SkinnedMeshes
 let sharedFurBump = null;

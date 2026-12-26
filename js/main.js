@@ -1,11 +1,11 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=c59c587707a9";
-import * as sfx from "./audio.js?v=c59c587707a9";
-import { fallback, fetchLive } from "./data.js?v=c59c587707a9";
-import { advanceChase, damp } from "./crew-animation.js?v=c59c587707a9";
-import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=c59c587707a9";
-import { buildCrew3D } from "./crew3d.js?v=c59c587707a9";
-import { createEffects3D } from "./effects3d.js?v=c59c587707a9";
-import { createSplitFlap } from "./split-flap.js?v=c59c587707a9";
+import * as THREE from "../vendor/three-bundle.min.js?v=ab1d1dd4d653";
+import * as sfx from "./audio.js?v=ab1d1dd4d653";
+import { fallback, fetchLive } from "./data.js?v=ab1d1dd4d653";
+import { advanceChase, damp } from "./crew-animation.js?v=ab1d1dd4d653";
+import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=ab1d1dd4d653";
+import { buildCrew3D } from "./crew3d.js?v=ab1d1dd4d653";
+import { createEffects3D } from "./effects3d.js?v=ab1d1dd4d653";
+import { createSplitFlap } from "./split-flap.js?v=ab1d1dd4d653";
 
 const canvas = document.getElementById("scene");
 const hudLayer = document.getElementById("hud-layer");
@@ -245,7 +245,8 @@ function trackPointer(e) {
 canvas.addEventListener("pointermove", (e) => {
   if (drag && !e.isPrimary) return;
   trackPointer(e);
-  if (drag && e.buttons === 0) drag = null; // released where the page could not see it, as under a context menu
+  // A mouse button released under a context menu never reaches the page
+  if (drag && e.pointerType === "mouse" && e.buttons === 0) drag = null;
   if (drag) {
     const dx = e.clientX - drag.fromX;
     drag.moved ||= Math.abs(dx) > 8;
