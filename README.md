@@ -54,9 +54,9 @@ js/data.js                  live GitHub data with public-only filtering and fall
 
 For an up-close turntable of all six 3D crew members with interactive pose controls,
 open `/scripts/crew-preview.html` on the local server. Run `node scripts/check-crew.mjs`
-to drive the real rigs in Node and check that paws stay planted, joints never snap when a
-reaction starts or ends, clothing covers the fur, and pause holds the pose. After changing a
-sculpt, run `node scripts/build-crew-models.mjs` to rebuild `assets/crew/*.bin`.
+to drive the real rigs in Node and check that paws stay planted, joints never snap, clothing
+covers the fur, and pause holds the pose. After changing a sculpt,
+run `node scripts/build-crew-models.mjs` to rebuild `assets/crew/*.bin`.
 
 `npm ci --ignore-scripts && npm run lint` runs ESLint over the `.js` and `.mjs`
 files. Before publishing edits, run `node scripts/version-assets.mjs` to stamp every
