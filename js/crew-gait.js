@@ -1,7 +1,7 @@
 // Footfall planner for the kitten. A paw in stance keeps one fixed floor position while the body
 // travels over it; a paw in swing arcs from where it lifted to where the hip will be when it lands.
 
-import { damp } from "./crew-animation.js?v=91898eb03b81";
+import { damp } from "./crew-animation.js?v=1ef2a3d30d12";
 
 const TAU = Math.PI * 2;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -22,6 +22,7 @@ const YAW_PER_CYCLE = 2.2; // radians the body may turn before every paw has ste
  */
 export function createGait(homes, { x, yaw, velocity }) {
   const gait = { phase: 0, run: 0, feet: {} };
+  let turnRate = 0; // eased yaw rate, so a sudden turn does not yank a paw that is about to land
 
   const homeAt = (name, bodyX, bodyYaw) => {
     const [hx, hz] = homes[name];
@@ -51,6 +52,7 @@ export function createGait(homes, { x, yaw, velocity }) {
     const lift = lerp(TROT.lift, GALLOP.lift, gait.run);
     const rate = Math.max(MIN_RATE, speed / stride, Math.abs(yawRate) / YAW_PER_CYCLE);
     gait.phase = wrap(gait.phase + rate * dt);
+    turnRate = damp(turnRate, yawRate, 14, dt);
 
     for (const name of Object.keys(homes)) {
       const foot = gait.feet[name];
@@ -61,16 +63,18 @@ export function createGait(homes, { x, yaw, velocity }) {
         foot.y = Math.max(0, foot.y - dt * 1.2);
         continue;
       }
+      const s = (u - duty) / (1 - duty);
       if (foot.planted) {
+        // While trot blends into gallop a paw's phase can slip back past its touchdown: it stays down
+        if (s > 0.5) continue;
         foot.planted = false;
         foot.fromX = foot.x;
         foot.fromZ = foot.z;
       }
-      const s = (u - duty) / (1 - duty);
       foot.u = s;
       const untilLanding = ((1 - s) * (1 - duty)) / rate;
       const halfStance = duty / rate / 2;
-      const [lx, lz] = homeAt(name, bodyX + v * (untilLanding + halfStance), bodyYaw + yawRate * Math.min(0.12, untilLanding));
+      const [lx, lz] = homeAt(name, bodyX + v * (untilLanding + halfStance), bodyYaw + turnRate * Math.min(0.12, untilLanding));
       const e = smooth(s);
       foot.x = lerp(foot.fromX, lx, e);
       foot.z = lerp(foot.fromZ, lz, e);

@@ -95,7 +95,7 @@ export function earFlick(tSec, seed, period = 1.9) {
   const i = Math.floor(beat);
   if (hash(i + seed + 20) > 0.45) return 0;
   const u = ((beat - i) * period) / 0.26;
-  return u < 1 ? Math.sin(Math.PI * Math.sqrt(u)) : 0;
+  return u < 1 ? Math.sin(Math.PI * Math.pow(u, 0.75)) : 0;
 }
 
 // Morse key envelope over an 8-beat bar, dot dot dash dot dot: 0 = raised, 1 = key down

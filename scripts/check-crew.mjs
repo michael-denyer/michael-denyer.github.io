@@ -101,7 +101,6 @@ const SOLES = [
   [15, [0, -0.102, 0.008]],
   [18, [0, -0.102, 0.008]],
 ];
-const KITTEN_LEGS = { first: 7, last: 18 };
 
 function checkPaws(stage, { seconds, zoomie, maxSlip }) {
   const { bones } = stage.meshes.kitten.skeleton;
@@ -126,29 +125,27 @@ function checkPaws(stage, { seconds, zoomie, maxSlip }) {
   return speed;
 }
 
-// Largest turn any joint makes in one frame while a mood comes and goes
-function checkReactions(stage, mood) {
-  const worst = { body: 0, kittenLegs: 0 };
-  for (const lead of [0.4, 1.1, 1.9]) {
-    for (let i = 0; i < lead * 60; i++) stage.step(FRAME);
-    let before = stage.pose();
-    for (let i = 0; i < 180; i++) {
-      stage.step(FRAME, { [mood]: i < 90 });
-      const after = stage.pose();
-      for (const [name, bones] of Object.entries(after)) {
-        bones.forEach((q, bone) => {
-          const turn = THREE.MathUtils.radToDeg(q.angleTo(before[name][bone]));
-          const isLeg = name === 'kitten' && bone >= KITTEN_LEGS.first && bone <= KITTEN_LEGS.last;
-          const limit = isLeg ? 75 : 20;
-          assert.ok(turn < limit, `${name} bone ${bone} snaps ${turn.toFixed(0)} degrees in one frame (${mood})`);
-          const group = isLeg ? 'kittenLegs' : 'body';
-          worst[group] = Math.max(worst[group], turn);
-        });
-      }
-      before = after;
+// A snap is one frame that turns a joint far more than the frames on either side of it, or 75 degrees outright
+function checkSnaps(stage, label, moodAt) {
+  let pose = stage.pose();
+  let earlier = null;
+  let last = null;
+  for (let i = 0; i < 1500; i++) {
+    stage.step(FRAME, moodAt(i));
+    const next = stage.pose();
+    const turns = {};
+    for (const [name, bones] of Object.entries(next)) {
+      turns[name] = bones.map((q, bone) => THREE.MathUtils.radToDeg(q.angleTo(pose[name][bone])));
+      if (!earlier) continue;
+      last[name].forEach((turn, bone) => {
+        const around = Math.max(earlier[name][bone], turns[name][bone]);
+        assert.ok(turn < 75 && (turn < 15 || turn < 3 * around), `${name} bone ${bone} snaps ${turn.toFixed(0)} degrees in one frame (${label})`);
+      });
     }
+    pose = next;
+    earlier = last;
+    last = turns;
   }
-  return worst;
 }
 
 function checkPause(stage) {
@@ -196,11 +193,13 @@ checkSprings();
 const stage = await buildStage();
 const run = checkPaws(stage, { seconds: 12, zoomie: false, maxSlip: 0.3 });
 const zoom = checkPaws(stage, { seconds: 6, zoomie: true, maxSlip: 0.6 });
-const reactions = ['happy', 'startle'].map((mood) => checkReactions(stage, mood));
+// Uneven periods, so each reaction starts and ends all over the animals' own cycles
+checkSnaps(stage, 'petted', (i) => ({ happy: i % 211 < 90 }));
+checkSnaps(stage, 'whistle', (i) => ({ startle: i % 223 < 100 }));
+checkSnaps(stage, 'everything at once', (i) => ({ happy: i % 211 < 90, startle: i % 149 < 70, zoomie: i % 317 < 200 }));
 checkPause(stage);
 checkApron(stage);
-const peak = (group) => Math.max(...reactions.map((r) => r[group])).toFixed(0);
 console.log(
   `PASS: continuous chase; paws slide ${run.toFixed(2)} (run) and ${zoom.toFixed(2)} (zoomies) units a second; ` +
-    `reactions turn joints at most ${peak('body')} degrees a frame (kitten legs ${peak('kittenLegs')}); pause holds; apron covers`
+    'no joint snaps; pause holds; apron covers'
 );

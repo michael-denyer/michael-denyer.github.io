@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=91898eb03b81";
+import * as THREE from "../vendor/three-bundle.min.js?v=1ef2a3d30d12";
 import {
   barkEnvelope,
   blinkFactor,
@@ -6,14 +6,14 @@ import {
   earFlick,
   glance,
   morsePress,
-} from "./crew-animation.js?v=91898eb03b81";
-import { createGait, smoothstep } from "./crew-gait.js?v=91898eb03b81";
+} from "./crew-animation.js?v=1ef2a3d30d12";
+import { createGait, smoothstep } from "./crew-gait.js?v=1ef2a3d30d12";
 import {
   loadSkinnedAnimal,
   sampleCyclicKeyframes,
   solveTwoBoneIK,
   worldToLocalTarget,
-} from "./crew-rig.js?v=91898eb03b81";
+} from "./crew-rig.js?v=1ef2a3d30d12";
 
 const { clamp, lerp } = THREE.MathUtils;
 
@@ -869,7 +869,7 @@ async function createKitten(mats, meshUrl) {
         ? lerp(-0.42, 0.52, smoothstep(0.15, 1, u))
         : lerp(0.52, -0.42, smoothstep(0, 1, u)) + 0.45 * Math.sin(Math.PI * u);
     }
-    return foot.planted ? 0.5 * smoothstep(0.6, 1, u) : 0.5 * (1 - u) + 0.95 * Math.sin(Math.PI * Math.pow(u, 0.75));
+    return foot.planted ? 0.5 * smoothstep(0.6, 1, u) : 0.5 * (1 - u) + 0.95 * Math.sin(Math.PI * u);
   }
 
   function poseLeg(leg, foot, bodyX, hop, reach, tSec) {
@@ -888,6 +888,13 @@ async function createKitten(mats, meshUrl) {
     worldToLocalTarget(leg.upper.parent, ankle, ankle);
     // Elbows fold back and knees fold forward, always square to the limb whichever way it points
     pole.subVectors(ankle, leg.upper.position);
+    // Ease into full stretch, where the last few millimetres would snap the knee straight
+    const length = leg.upperRest.length() + leg.lowerRest.length();
+    const over = pole.length() / length - 0.88;
+    if (over > 0) {
+      pole.setLength(length * (0.88 + 0.09 * (1 - Math.exp(-over / 0.09))));
+      ankle.addVectors(leg.upper.position, pole);
+    }
     pole.set(leg.side * 0.03, leg.hind ? pole.z : -pole.z, leg.hind ? -pole.y : pole.y);
     solveTwoBoneIK(leg.upper, leg.lower, leg.upperRest, leg.lowerRest, ankle, pole);
     pawTurn.premultiply(root.getWorldQuaternion(parentTurn));
@@ -907,8 +914,7 @@ async function createKitten(mats, meshUrl) {
       const { happy, startle, jolt } = moods;
 
       gait ??= createGait(homes, { x: xWorld, yaw: yaw.value, velocity });
-      const facing = dir >= 0 ? Math.PI / 2 : -Math.PI / 2;
-      yaw.step(facing, dtSec);
+      yaw.step(dir >= 0 ? Math.PI / 2 : -Math.PI / 2, dtSec);
       gait.step(dtSec, { x: xWorld, yaw: yaw.value, velocity, yawRate: yaw.velocity });
       turnRig.rotation.y = yaw.value;
       shadowTurn.rotation.y = yaw.value;
@@ -932,7 +938,7 @@ async function createKitten(mats, meshUrl) {
       const bodyY =
         0.334 - going * 0.018 - turning * 0.02 + trot * 0.01 * gait.wave(2, 0.25) + run * 0.03 * gait.wave(2, 0.37) + reach * 0.035 + hop;
       const sway = trot * 0.06 * gait.wave(1);
-      const curve = clamp(facing - yaw.value, -0.6, 0.6) * 0.5;
+      const curve = clamp(yaw.velocity * 0.04, -0.3, 0.3);
 
       b[0].position.set(0, bodyY, 0);
       b[0].rotation.set(pitch, 0, clamp(yaw.velocity * 0.025, -0.2, 0.2));
@@ -1447,12 +1453,12 @@ async function createPilot(mats, meshUrl) {
 
 // Resolve binary sculpted mesh URLs relative to js/crew3d.js (works from both / and /scripts/crew-preview.html!)
 const CREW_URLS = {
-  stoker: new URL("../assets/crew/stoker.bin?v=91898eb03b81", import.meta.url).href,
-  operator: new URL("../assets/crew/operator.bin?v=91898eb03b81", import.meta.url).href,
-  kitten: new URL("../assets/crew/kitten.bin?v=91898eb03b81", import.meta.url).href,
-  engineer: new URL("../assets/crew/engineer.bin?v=91898eb03b81", import.meta.url).href,
-  sleeper: new URL("../assets/crew/sleeper.bin?v=91898eb03b81", import.meta.url).href,
-  pilot: new URL("../assets/crew/pilot.bin?v=91898eb03b81", import.meta.url).href,
+  stoker: new URL("../assets/crew/stoker.bin?v=1ef2a3d30d12", import.meta.url).href,
+  operator: new URL("../assets/crew/operator.bin?v=1ef2a3d30d12", import.meta.url).href,
+  kitten: new URL("../assets/crew/kitten.bin?v=1ef2a3d30d12", import.meta.url).href,
+  engineer: new URL("../assets/crew/engineer.bin?v=1ef2a3d30d12", import.meta.url).href,
+  sleeper: new URL("../assets/crew/sleeper.bin?v=1ef2a3d30d12", import.meta.url).href,
+  pilot: new URL("../assets/crew/pilot.bin?v=1ef2a3d30d12", import.meta.url).href,
 };
 
 export async function buildCrew3D(scene, workshop) {
