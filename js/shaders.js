@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=1d0c85e3bf4a";
+import * as THREE from "../vendor/three-bundle.min.js?v=5c5d4a6ac8b9";
 
 const NOISE_GLSL = /* glsl */ `
 float hash21(vec2 p) {

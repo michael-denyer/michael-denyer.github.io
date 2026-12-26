@@ -1,11 +1,11 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=1d0c85e3bf4a";
-import * as sfx from "./audio.js?v=1d0c85e3bf4a";
-import { fallback, fetchLive } from "./data.js?v=1d0c85e3bf4a";
-import { advanceChase, damp } from "./crew-animation.js?v=1d0c85e3bf4a";
-import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=1d0c85e3bf4a";
-import { buildCrew3D } from "./crew3d.js?v=1d0c85e3bf4a";
-import { createEffects3D } from "./effects3d.js?v=1d0c85e3bf4a";
-import { createSplitFlap } from "./split-flap.js?v=1d0c85e3bf4a";
+import * as THREE from "../vendor/three-bundle.min.js?v=5c5d4a6ac8b9";
+import * as sfx from "./audio.js?v=5c5d4a6ac8b9";
+import { fallback, fetchLive } from "./data.js?v=5c5d4a6ac8b9";
+import { advanceChase, damp } from "./crew-animation.js?v=5c5d4a6ac8b9";
+import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=5c5d4a6ac8b9";
+import { buildCrew3D } from "./crew3d.js?v=5c5d4a6ac8b9";
+import { createEffects3D } from "./effects3d.js?v=5c5d4a6ac8b9";
+import { createSplitFlap } from "./split-flap.js?v=5c5d4a6ac8b9";
 
 const canvas = document.getElementById("scene");
 const hudLayer = document.getElementById("hud-layer");
@@ -65,8 +65,15 @@ composer.addPass(new THREE.OutputPass());
 
 // Build 3D Obsidian & Bioluminescent Glass Workshop + Articulated Animal Crew + Effects
 const workshop = buildWorkshop(scene);
-const crew = await buildCrew3D(scene, workshop);
 const effects = createEffects3D(scene, hudLayer);
+
+// The room opens without waiting for the crew's meshes, 1.4 MB of the download
+let crew = null;
+const crewArrives = buildCrew3D(scene, workshop).then((loaded) => {
+  crew = loaded;
+  requestFrame();
+});
+crewArrives.catch((error) => console.error("The crew could not be loaded", error));
 
 // ---- Lighting mode (Midnight Bioluminescence vs Twilight Sapphire Atelier) ----
 let nightMode = true;
@@ -204,12 +211,16 @@ let lastRealTime = performance.now();
 
 // Track coordinates stay in exact check-crew.mjs units [700..1240], mapped cleanly to 3D stage [-2.8..+2.8]
 const runaway = { x: 760, dir: 1, min: 700, max: 1240 };
-const chasingKitten = { x: 668, dir: 1, velocity: 90, distance: 0 };
-const trackToWorldX = (x) => ((x - 970) / 270) * 2.8;
+const chasingKitten = { x: 668, dir: 1, velocity: 90 };
+const WORLD_PER_TRACK = 2.8 / 270;
+const trackToWorldX = (x) => (x - 970) * WORLD_PER_TRACK;
 const mothPos = new THREE.Vector3(0, 0.72, 2.02);
 let prevMothY = 0.72;
 
-const pointer = { nx: 0, ny: 0, clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 };
+const pointer = { nx: 0, ny: 0, movedAt: -Infinity };
+// Where the crew looks: the pointer, projected onto a plane just in front of them, until it rests
+const pointerWorld = new THREE.Vector3();
+let attention = 0;
 const camPar = { x: 0, y: 0 };
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
@@ -225,11 +236,27 @@ function findInteractive(clientX, clientY) {
   return null;
 }
 
-canvas.addEventListener("pointermove", (e) => {
+function trackPointer(e) {
   pointer.nx = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.ny = (e.clientY / window.innerHeight) * 2 - 1;
-  pointer.clientX = e.clientX;
-  pointer.clientY = e.clientY;
+  pointer.movedAt = nowMs;
+}
+
+canvas.addEventListener("pointermove", (e) => {
+  if (drag && e.pointerId !== drag.id) return;
+  trackPointer(e);
+  // A mouse button released under a context menu never reaches the page
+  if (drag && e.pointerType === "mouse" && e.buttons === 0) drag = null;
+  if (drag) {
+    const dx = e.clientX - drag.fromX;
+    drag.moved ||= Math.hypot(dx, e.clientY - drag.fromY) > 8;
+    if (drag.moved) {
+      roomSlider.value = (drag.fromValue - (dx * SLIDER_REACH) / panPixels).toFixed(1);
+      tooltipEl.style.opacity = "0";
+    }
+    requestFrame();
+    return;
+  }
   hoveredInfo = findInteractive(e.clientX, e.clientY);
   canvas.style.cursor = hoveredInfo ? "pointer" : "default";
   if (hoveredInfo && window.innerWidth > 720) {
@@ -247,7 +274,8 @@ canvas.addEventListener("pointerleave", () => {
 });
 
 function trigger(info) {
-  if (!info) return;
+  // The moth pets the kitten, and it can be clicked before the crew has loaded
+  if (!info || (info.act === "pet" && !crew)) return;
   if (info.act === "pet") {
     if (info.id === "sleeper") {
       fx.pets.set("sleeper", nowMs + 2800);
@@ -298,7 +326,8 @@ function trigger(info) {
     effects.speak(workshop.whistle.ventPos.clone().add(new THREE.Vector3(0.75, 0.15, 0)), "tooot", "gold");
     effects.spawnSteam(workshop.whistle.ventPos, 14, 1.7);
     // Crisp sonic startle sparks over startled crew (no clunky overlapping badges)
-    for (const anchor of [crew.engineer.anchor, crew.operator.anchor, crew.kitten.anchor, crew.sleeper.anchor]) {
+    const startled = crew ? [crew.engineer, crew.operator, crew.kitten, crew.sleeper] : [];
+    for (const { anchor } of startled) {
       effects.spawnSparks(anchor.clone().add(new THREE.Vector3(0, 0.42, 0)), 6, 0xffd268, 1.8);
       effects.spawnSonicRing(anchor.clone().add(new THREE.Vector3(0, 0.35, 0)), 0xffd268, 1, 0.72);
     }
@@ -329,35 +358,55 @@ function trigger(info) {
   }
 }
 
+// Where the room pans, a press may be the start of a drag, so its tap waits for the release
+let drag = null;
 canvas.addEventListener("pointerdown", (e) => {
-  pointer.nx = (e.clientX / window.innerWidth) * 2 - 1;
-  pointer.ny = (e.clientY / window.innerHeight) * 2 - 1;
-  const info = findInteractive(e.clientX, e.clientY);
-  if (info) {
-    trigger(info);
+  trackPointer(e);
+  if (panRange > 0) {
+    if (!e.isPrimary || e.button !== 0) return;
+    drag = { id: e.pointerId, fromX: e.clientX, fromY: e.clientY, fromValue: Number(roomSlider.value), moved: false };
+    canvas.setPointerCapture(e.pointerId);
+  } else {
+    trigger(findInteractive(e.clientX, e.clientY));
   }
   requestFrame();
 });
+canvas.addEventListener("pointerup", (e) => {
+  if (e.pointerId !== drag?.id) return;
+  const tapped = !drag.moved;
+  drag = null;
+  if (tapped) trigger(findInteractive(e.clientX, e.clientY));
+  requestFrame();
+});
+canvas.addEventListener("pointercancel", (e) => {
+  if (e.pointerId === drag?.id) drag = null;
+});
 
-// ---- Responsive Camera Framing & Mobile Room Slider ----
+// ---- Responsive Camera Framing & Room Slider ----
+const SLIDER_REACH = 50; // slider steps from the middle of the room to either end
 let baseCamZ = 17.6;
+let panRange = 0; // world units the camera may travel either side of centre
+let panPixels = 1; // the same distance on screen
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const aspect = w / Math.max(1, h);
   camera.aspect = aspect;
 
-  if (w <= 720) {
+  // Stand back until the whole room fits; on a portrait screen, come in close and pan along it
+  camera.fov = 37;
+  const wholeRoomZ = 10.15 / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect);
+  if (wholeRoomZ <= 25.5) {
+    baseCamZ = Math.max(16.6, wholeRoomZ);
+    panRange = 0;
+  } else {
     baseCamZ = 16.4;
     camera.fov = 44;
-  } else {
-    camera.fov = 37;
-    // Keep full 18.8-unit wide panorama cleanly framed across 16:9, 16:10, and 4:3 screens
-    const targetHalfW = 10.15;
-    const halfRad = THREE.MathUtils.degToRad(camera.fov * 0.5);
-    const neededZ = targetHalfW / (Math.tan(halfRad) * aspect);
-    baseCamZ = Math.max(16.6, Math.min(25.5, neededZ));
+    const viewHalfW = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect * baseCamZ;
+    panRange = 9.9 - viewHalfW;
+    panPixels = (panRange / viewHalfW) * (w / 2);
   }
+  document.body.classList.toggle("room-pans", panRange > 0);
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setSize(w, h, false);
@@ -366,6 +415,10 @@ function resize() {
   requestFrame();
 }
 window.addEventListener("resize", resize);
+// On a page zoomed in by pinching, a swipe has to move the view rather than the room
+window.visualViewport?.addEventListener("resize", () => {
+  document.body.classList.toggle("room-zoomed", window.visualViewport.scale > 1.01);
+});
 roomSlider.addEventListener("input", requestFrame);
 resize();
 
@@ -391,7 +444,40 @@ const crewCallbacks = {
   setSideValveAngle(angle) {
     if (workshop.boiler1SideValve) workshop.boiler1SideValve.rotation.z = angle;
   },
+  onSnore() {
+    // Captions are clamped to the screen, so a sleeper out of view must not caption empty sky
+    if (Math.abs(crew.sleeper.anchor.clone().project(camera).x) > 1) return;
+    effects.speak(crew.sleeper.anchor.clone().add(new THREE.Vector3(0.3, -0.05, 0)), "z z", "snore");
+  },
 };
+
+function updateCrew(tSec, dtSec, { startle, telegraphBoost, kittenX }) {
+  attention = damp(attention, nowMs - pointer.movedAt < 2600 ? 1 : 0, 4, dtSec);
+  if (!motionPaused) {
+    pointerWorld.set(pointer.nx, -pointer.ny, 0.5).unproject(camera).sub(camera.position);
+    pointerWorld.multiplyScalar((3 - camera.position.z) / pointerWorld.z).add(camera.position);
+  }
+  // The whistle outranks the pointer: everyone turns to the noise
+  const sight = startle
+    ? { startle, look: workshop.whistle.ventPos, attention: 1 }
+    : { startle, look: pointerWorld, attention };
+  const petted = (id) => (fx.pets.get(id) ?? 0) > nowMs;
+
+  crew.stoker.update(tSec, dtSec, { ...sight, woof: fx.woof > nowMs ? fx.woof : 0 }, crewCallbacks);
+  crew.operator.update(tSec, dtSec, { ...sight, happy: petted("operator"), telegraphBoost }, crewCallbacks);
+  crew.kitten.update(tSec, dtSec, {
+    ...sight,
+    xWorld: kittenX,
+    dir: chasingKitten.dir,
+    velocity: chasingKitten.velocity * WORLD_PER_TRACK,
+    happy: petted("kitten"),
+    zoomie: fx.zoomie > nowMs,
+    mothPos,
+  });
+  crew.engineer.update(tSec, dtSec, { ...sight, happy: petted("ladder") }, crewCallbacks);
+  crew.sleeper.update(tSec, dtSec, { ...sight, happy: petted("sleeper") }, crewCallbacks);
+  crew.pilot.update(tSec, dtSec, { ...sight, happy: fx.airshipHappy > nowMs });
+}
 
 function frame(realTime) {
   scheduledFrame = 0;
@@ -426,16 +512,19 @@ function frame(realTime) {
     tickerTrack.style.transform = `translate3d(${-tickerOffset}px, 0, 0)`;
   }
 
-  // Smooth cinematic camera parallax + mobile room panning
-  const mobile = window.innerWidth <= 720;
-  const mobilePanX = mobile ? ((Number(roomSlider.value) - 50) / 50) * 6.4 : 0;
+  // Smooth cinematic camera parallax, or panning where the room is wider than the screen
+  const pans = panRange > 0;
+  const panX = (Number(roomSlider.value) / SLIDER_REACH - 1) * panRange;
   const idleSway = Math.sin(tSec * 0.24) * 0.28;
-  if (!motionPaused) {
-    camPar.x = damp(camPar.x, mobile ? 0 : pointer.nx * 0.85 + idleSway, 3.2, dtSec);
-    camPar.y = damp(camPar.y, mobile ? 0 : -pointer.ny * 0.38, 3.2, dtSec);
+  if (pans) {
+    camPar.x = 0;
+    camPar.y = 0;
+  } else if (!motionPaused) {
+    camPar.x = damp(camPar.x, pointer.nx * 0.85 + idleSway, 3.2, dtSec);
+    camPar.y = damp(camPar.y, -pointer.ny * 0.38, 3.2, dtSec);
   }
-  camera.position.set(mobilePanX + camPar.x, 4.18 + camPar.y, baseCamZ);
-  camera.lookAt(mobilePanX * 0.92 + camPar.x * 0.22, 3.82 + camPar.y * 0.18, -0.35);
+  camera.position.set(panX + camPar.x, 4.18 + camPar.y, baseCamZ);
+  camera.lookAt(panX * 0.92 + camPar.x * 0.22, 3.82 + camPar.y * 0.18, -0.35);
 
   // Compute 3D fluttering path for the Clockwork Aether Moth:
   // Hovers teasingly ahead of the kitten, and arcs cleanly OVER the kitten's head on turnarounds (never clips!)
@@ -469,47 +558,7 @@ function frame(realTime) {
 
   // Update All Six Articulated 3D Animals
   const whistleActive = fx.whistle > nowMs;
-  const lookX = pointer.nx;
-  const lookY = pointer.ny;
-
-  crew.stoker.update(tSec, dtSec, { woof: fx.woof > nowMs, startle: whistleActive, lookX, lookY }, crewCallbacks);
-  crew.operator.update(
-    tSec,
-    dtSec,
-    { happy: (fx.pets.get("operator") ?? 0) > nowMs, startle: whistleActive, telegraphBoost: telegraphBoost > 0, lookX, lookY },
-    crewCallbacks
-  );
-  crew.kitten.update(tSec, dtSec, {
-    xWorld: kittenX,
-    dir: chasingKitten.dir,
-    distance: chasingKitten.distance,
-    velocity: chasingKitten.velocity,
-    happy: (fx.pets.get("kitten") ?? 0) > nowMs,
-    zoomie: fx.zoomie > nowMs,
-    startle: whistleActive,
-    mothPos,
-  });
-  crew.engineer.update(
-    tSec,
-    dtSec,
-    {
-      happy: (fx.pets.get("ladder") ?? 0) > nowMs,
-      startle: whistleActive,
-      lookX,
-      lookY,
-    },
-    crewCallbacks
-  );
-  crew.sleeper.update(tSec, dtSec, {
-    happy: (fx.pets.get("sleeper") ?? 0) > nowMs,
-    startle: whistleActive,
-  });
-  crew.pilot.update(tSec, dtSec, {
-    happy: fx.airshipHappy > nowMs,
-    startle: whistleActive,
-    lookX,
-    lookY,
-  });
+  if (crew) updateCrew(tSec, dtSec, { startle: whistleActive, telegraphBoost, kittenX });
 
   // Update 3D GPU Particles, Acoustic Ripples, Parachutes & Editorial Sound Captions
   effects.update(tSec, dtSec, camera, window.innerWidth, window.innerHeight, {
@@ -529,8 +578,9 @@ syncLighting();
 syncMotion();
 
 // Hidden hook for automated visual testing: /#fxtest fires interactions together
-function runFxTest() {
+async function runFxTest() {
   if (location.hash !== "#fxtest") return;
+  await crewArrives;
   setTimeout(() => {
     trigger({ act: "woof", id: "stoker" });
     trigger({ act: "pet", id: "operator" });

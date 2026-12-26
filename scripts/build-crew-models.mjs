@@ -612,7 +612,8 @@ function buildStokerSpec() {
     if (p.rArm < p.torso - 0.015) return [2, 10, 11];
     if (p.lEar < p.head - 0.008) return [4, 6];
     if (p.rEar < p.head - 0.008) return [4, 7];
-    if (p.jaw < p.head - 0.006 && y < 0.96 && z > 0.17) return [4, 5];
+    // Bounded below, or the chest fur follows the jaw and swings out through the apron
+    if (p.jaw < p.head - 0.006 && y > 0.84 && y < 0.96 && z > 0.17) return [4, 5];
     if (p.tail < p.torso - 0.01) return [0, 16];
     if (p.lLeg < p.torso - 0.015 && x < 0) return [0, 12, 13];
     if (p.rLeg < p.torso - 0.015 && x >= 0) return [0, 14, 15];

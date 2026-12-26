@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=1d0c85e3bf4a";
+import * as THREE from "../vendor/three-bundle.min.js?v=5c5d4a6ac8b9";
 import {
   createAnalogGauge,
   createBannerTexture,
@@ -6,7 +6,7 @@ import {
   createBrushedMetalTextures,
   createCathedralWallTextures,
   createPlaqueTexture,
-} from "./textures.js?v=1d0c85e3bf4a";
+} from "./textures.js?v=5c5d4a6ac8b9";
 import {
   createBannerMaterial,
   createBorosilicateGlassMaterial,
@@ -17,7 +17,7 @@ import {
   createGodRayMaterial,
   createPlasmaCoreMaterial,
   createWatchGlassMaterial,
-} from "./shaders.js?v=1d0c85e3bf4a";
+} from "./shaders.js?v=5c5d4a6ac8b9";
 import {
   addGearDetail,
   buildAirshipAndMothDetails,
@@ -30,7 +30,7 @@ import {
   createHardwareCollector,
   createReactorBubbles,
   enhancePendantLanterns,
-} from "./workshop-details.js?v=1d0c85e3bf4a";
+} from "./workshop-details.js?v=5c5d4a6ac8b9";
 
 // Procedural HDR-style studio environment for crisp specular glints on obsidian & gold
 export function createWorkshopEnvMap(renderer) {
@@ -1097,22 +1097,22 @@ export function buildWorkshop(scene) {
     wheel.position.set(0, 0.68, 0.72);
     bGroup.add(wheel);
 
-    // Side brass pressure valve on a curved elbow pipe protruding cleanly from Boiler 1's front-left rib,
-    // facing the viewer (+Z) so the Ladder Engineer's wrench cranking action reads unmistakably!
+    // Side pressure valve on an elbow pipe from Boiler 1's front-left rib. It faces the viewer and sits
+    // at the Ladder Engineer's chest height, a wrench length in front of the ladder.
     if (i === 0) {
       const valvePipeCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.56, 2.26, 0.34),
-        new THREE.Vector3(-0.78, 2.26, 0.50),
-        new THREE.Vector3(-0.78, 2.26, 0.68),
+        new THREE.Vector3(-0.60, 2.26, 0.40),
+        new THREE.Vector3(-0.62, 2.22, 0.68),
+        new THREE.Vector3(-0.63, 2.16, 0.90),
       ]);
       const valvePipe = new THREE.Mesh(new THREE.TubeGeometry(valvePipeCurve, 14, 0.055, 10, false), mats.goldDark);
       bGroup.add(valvePipe);
       const flange = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 8, 14), mats.gold);
-      flange.position.set(-0.78, 2.26, 0.66);
+      flange.position.set(-0.63, 2.16, 0.88);
       bGroup.add(flange);
 
       const sideValve = createGearMesh(0.21, 6, 0.055, 0, mats.gold, mats.cyanGlow);
-      sideValve.position.set(-0.78, 2.26, 0.72);
+      sideValve.position.set(-0.63, 2.16, 0.94);
       bGroup.add(sideValve);
       boiler1SideValve = sideValve;
     }
@@ -1184,14 +1184,14 @@ export function buildWorkshop(scene) {
   }
   scene.add(ladderGroup);
   ladderGroup.updateMatrixWorld(true);
-  // Exact world-space anchors on Rung #5 (feet) and rear rail at Rung #7 (support paw) for rock-steady Ladder Engineer IK
+  // World-space holds for the Ladder Engineer: both feet on rung 5, support paw on rung 7
   const rung5Y = (5 / 10 - 0.5) * ladderLen;
-  const rail7Y = (7.1 / 10 - 0.5) * ladderLen;
+  const rung7Y = (7 / 10 - 0.5) * ladderLen;
   const ladderAnchors = {
     rungCenter: new THREE.Vector3(0, rung5Y + 0.02, 0.02).applyMatrix4(ladderGroup.matrixWorld),
     leftFoot: new THREE.Vector3(-0.02, rung5Y + 0.04, 0.08).applyMatrix4(ladderGroup.matrixWorld),
     rightFoot: new THREE.Vector3(0.02, rung5Y + 0.04, -0.06).applyMatrix4(ladderGroup.matrixWorld),
-    supportHand: new THREE.Vector3(-0.24, rail7Y, -0.02).applyMatrix4(ladderGroup.matrixWorld),
+    supportHand: new THREE.Vector3(0.1, rung7Y + 0.02, 0).applyMatrix4(ladderGroup.matrixWorld),
   };
   buildBoilerBankDetails(scene, boilerGroups, boilerXs, ladderGroup, ladderLen, mats, hw);
 
@@ -1626,7 +1626,7 @@ export function buildWorkshop(scene) {
     },
     boilers,
     boiler1SideValve,
-    boiler1SideValveWorldPos: new THREE.Vector3(4.47, 2.54, 0.12),
+    boiler1SideValveWorldPos: boiler1SideValve.position.clone().add(boilerGroups[0].position),
     ladderAnchors,
     boilerBankLight,
     junctions,
