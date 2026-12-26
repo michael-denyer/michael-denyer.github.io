@@ -1,11 +1,11 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=f02d0bcff05a";
-import * as sfx from "./audio.js?v=f02d0bcff05a";
-import { fallback, fetchLive } from "./data.js?v=f02d0bcff05a";
-import { advanceChase, damp } from "./crew-animation.js?v=f02d0bcff05a";
-import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=f02d0bcff05a";
-import { buildCrew3D } from "./crew3d.js?v=f02d0bcff05a";
-import { createEffects3D } from "./effects3d.js?v=f02d0bcff05a";
-import { createSplitFlap } from "./split-flap.js?v=f02d0bcff05a";
+import * as THREE from "../vendor/three-bundle.min.js?v=38dfb94b9ef7";
+import * as sfx from "./audio.js?v=38dfb94b9ef7";
+import { fallback, fetchLive } from "./data.js?v=38dfb94b9ef7";
+import { advanceChase, damp } from "./crew-animation.js?v=38dfb94b9ef7";
+import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=38dfb94b9ef7";
+import { buildCrew3D } from "./crew3d.js?v=38dfb94b9ef7";
+import { createEffects3D } from "./effects3d.js?v=38dfb94b9ef7";
+import { createSplitFlap } from "./split-flap.js?v=38dfb94b9ef7";
 
 const canvas = document.getElementById("scene");
 const hudLayer = document.getElementById("hud-layer");
@@ -65,8 +65,15 @@ composer.addPass(new THREE.OutputPass());
 
 // Build 3D Obsidian & Bioluminescent Glass Workshop + Articulated Animal Crew + Effects
 const workshop = buildWorkshop(scene);
-const crew = await buildCrew3D(scene, workshop);
 const effects = createEffects3D(scene, hudLayer);
+
+// The room opens without waiting for the crew's meshes, 1.4 MB of the download
+let crew = null;
+const crewArrives = buildCrew3D(scene, workshop).then((loaded) => {
+  crew = loaded;
+  requestFrame();
+});
+crewArrives.catch((error) => console.error("The crew could not be loaded", error));
 
 // ---- Lighting mode (Midnight Bioluminescence vs Twilight Sapphire Atelier) ----
 let nightMode = true;
@@ -312,7 +319,7 @@ function trigger(info) {
     effects.speak(workshop.whistle.ventPos.clone().add(new THREE.Vector3(0.75, 0.15, 0)), "tooot", "gold");
     effects.spawnSteam(workshop.whistle.ventPos, 14, 1.7);
     // Crisp sonic startle sparks over startled crew (no clunky overlapping badges)
-    for (const anchor of [crew.engineer.anchor, crew.operator.anchor, crew.kitten.anchor, crew.sleeper.anchor]) {
+    for (const { anchor } of crew ? [crew.engineer, crew.operator, crew.kitten, crew.sleeper] : []) {
       effects.spawnSparks(anchor.clone().add(new THREE.Vector3(0, 0.42, 0)), 6, 0xffd268, 1.8);
       effects.spawnSonicRing(anchor.clone().add(new THREE.Vector3(0, 0.35, 0)), 0xffd268, 1, 0.72);
     }
@@ -431,6 +438,34 @@ const crewCallbacks = {
   },
 };
 
+function updateCrew(tSec, dtSec, { startle, telegraphBoost, kittenX }) {
+  attention = damp(attention, nowMs - pointer.movedAt < 2600 ? 1 : 0, 4, dtSec);
+  if (!motionPaused) {
+    pointerWorld.set(pointer.nx, -pointer.ny, 0.5).unproject(camera).sub(camera.position);
+    pointerWorld.multiplyScalar((3 - camera.position.z) / pointerWorld.z).add(camera.position);
+  }
+  // The whistle outranks the pointer: everyone turns to the noise
+  const sight = startle
+    ? { startle, look: workshop.whistle.ventPos, attention: 1 }
+    : { startle, look: pointerWorld, attention };
+  const petted = (id) => (fx.pets.get(id) ?? 0) > nowMs;
+
+  crew.stoker.update(tSec, dtSec, { ...sight, woof: fx.woof > nowMs }, crewCallbacks);
+  crew.operator.update(tSec, dtSec, { ...sight, happy: petted("operator"), telegraphBoost }, crewCallbacks);
+  crew.kitten.update(tSec, dtSec, {
+    ...sight,
+    xWorld: kittenX,
+    dir: chasingKitten.dir,
+    velocity: chasingKitten.velocity * WORLD_PER_TRACK,
+    happy: petted("kitten"),
+    zoomie: fx.zoomie > nowMs,
+    mothPos,
+  });
+  crew.engineer.update(tSec, dtSec, { ...sight, happy: petted("ladder") }, crewCallbacks);
+  crew.sleeper.update(tSec, dtSec, { ...sight, happy: petted("sleeper") }, crewCallbacks);
+  crew.pilot.update(tSec, dtSec, { ...sight, happy: fx.airshipHappy > nowMs });
+}
+
 function frame(realTime) {
   scheduledFrame = 0;
   const dtMs = motionPaused ? 0 : Math.min(50, Math.max(0, realTime - lastRealTime));
@@ -507,35 +542,7 @@ function frame(realTime) {
 
   // Update All Six Articulated 3D Animals
   const whistleActive = fx.whistle > nowMs;
-  attention = damp(attention, nowMs - pointer.movedAt < 2600 ? 1 : 0, 4, dtSec);
-  if (!motionPaused) {
-    pointerWorld.set(pointer.nx, -pointer.ny, 0.5).unproject(camera).sub(camera.position);
-    pointerWorld.multiplyScalar((3 - camera.position.z) / pointerWorld.z).add(camera.position);
-  }
-  // The whistle outranks the pointer: everyone turns to the noise
-  const sight = whistleActive
-    ? { startle: true, look: workshop.whistle.ventPos, attention: 1 }
-    : { startle: false, look: pointerWorld, attention };
-
-  crew.stoker.update(tSec, dtSec, { ...sight, woof: fx.woof > nowMs }, crewCallbacks);
-  crew.operator.update(
-    tSec,
-    dtSec,
-    { ...sight, happy: (fx.pets.get("operator") ?? 0) > nowMs, telegraphBoost: telegraphBoost > 0 },
-    crewCallbacks
-  );
-  crew.kitten.update(tSec, dtSec, {
-    ...sight,
-    xWorld: kittenX,
-    dir: chasingKitten.dir,
-    velocity: chasingKitten.velocity * WORLD_PER_TRACK,
-    happy: (fx.pets.get("kitten") ?? 0) > nowMs,
-    zoomie: fx.zoomie > nowMs,
-    mothPos,
-  });
-  crew.engineer.update(tSec, dtSec, { ...sight, happy: (fx.pets.get("ladder") ?? 0) > nowMs }, crewCallbacks);
-  crew.sleeper.update(tSec, dtSec, { ...sight, happy: (fx.pets.get("sleeper") ?? 0) > nowMs }, crewCallbacks);
-  crew.pilot.update(tSec, dtSec, { ...sight, happy: fx.airshipHappy > nowMs });
+  if (crew) updateCrew(tSec, dtSec, { startle: whistleActive, telegraphBoost: telegraphBoost > 0, kittenX });
 
   // Update 3D GPU Particles, Acoustic Ripples, Parachutes & Editorial Sound Captions
   effects.update(tSec, dtSec, camera, window.innerWidth, window.innerHeight, {
@@ -555,8 +562,9 @@ syncLighting();
 syncMotion();
 
 // Hidden hook for automated visual testing: /#fxtest fires interactions together
-function runFxTest() {
+async function runFxTest() {
   if (location.hash !== "#fxtest") return;
+  await crewArrives;
   setTimeout(() => {
     trigger({ act: "woof", id: "stoker" });
     trigger({ act: "pet", id: "operator" });

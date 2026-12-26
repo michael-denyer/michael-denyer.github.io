@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=f02d0bcff05a";
+import * as THREE from "../vendor/three-bundle.min.js?v=38dfb94b9ef7";
 import {
   barkEnvelope,
   blinkFactor,
@@ -6,14 +6,14 @@ import {
   earFlick,
   glance,
   morsePress,
-} from "./crew-animation.js?v=f02d0bcff05a";
-import { createGait, smoothstep } from "./crew-gait.js?v=f02d0bcff05a";
+} from "./crew-animation.js?v=38dfb94b9ef7";
+import { createGait, smoothstep } from "./crew-gait.js?v=38dfb94b9ef7";
 import {
   loadSkinnedAnimal,
   sampleCyclicKeyframes,
   solveTwoBoneIK,
   worldToLocalTarget,
-} from "./crew-rig.js?v=f02d0bcff05a";
+} from "./crew-rig.js?v=38dfb94b9ef7";
 
 const { clamp, lerp } = THREE.MathUtils;
 
@@ -1249,10 +1249,9 @@ async function createSleeper(mats, meshUrl) {
 }
 
 // ---- 6. PILOT: Sculpted 13-Bone Chestnut Aviator Terrier with Both Paws IK-Locked onto Helm Wheel ----
-async function createPilot(mats, pilotMount, meshUrl) {
+async function createPilot(mats, meshUrl) {
   const root = new THREE.Group();
   root.rotation.y = 0.24;
-  pilotMount.add(root);
 
   const rig = await loadSkinnedAnimal(meshUrl, { sheenHex: 0xf5c898, roughness: 0.72 });
   root.add(rig.mesh);
@@ -1446,12 +1445,12 @@ async function createPilot(mats, pilotMount, meshUrl) {
 
 // Resolve binary sculpted mesh URLs relative to js/crew3d.js (works from both / and /scripts/crew-preview.html!)
 const CREW_URLS = {
-  stoker: new URL("../assets/crew/stoker.bin?v=f02d0bcff05a", import.meta.url).href,
-  operator: new URL("../assets/crew/operator.bin?v=f02d0bcff05a", import.meta.url).href,
-  kitten: new URL("../assets/crew/kitten.bin?v=f02d0bcff05a", import.meta.url).href,
-  engineer: new URL("../assets/crew/engineer.bin?v=f02d0bcff05a", import.meta.url).href,
-  sleeper: new URL("../assets/crew/sleeper.bin?v=f02d0bcff05a", import.meta.url).href,
-  pilot: new URL("../assets/crew/pilot.bin?v=f02d0bcff05a", import.meta.url).href,
+  stoker: new URL("../assets/crew/stoker.bin?v=38dfb94b9ef7", import.meta.url).href,
+  operator: new URL("../assets/crew/operator.bin?v=38dfb94b9ef7", import.meta.url).href,
+  kitten: new URL("../assets/crew/kitten.bin?v=38dfb94b9ef7", import.meta.url).href,
+  engineer: new URL("../assets/crew/engineer.bin?v=38dfb94b9ef7", import.meta.url).href,
+  sleeper: new URL("../assets/crew/sleeper.bin?v=38dfb94b9ef7", import.meta.url).href,
+  pilot: new URL("../assets/crew/pilot.bin?v=38dfb94b9ef7", import.meta.url).href,
 };
 
 export async function buildCrew3D(scene, workshop) {
@@ -1466,9 +1465,10 @@ export async function buildCrew3D(scene, workshop) {
     createKitten(workshop.mats, CREW_URLS.kitten),
     createEngineer(workshop.mats, CREW_URLS.engineer, valveWorldPos, ladderAnchors),
     createSleeper(workshop.mats, CREW_URLS.sleeper),
-    createPilot(workshop.mats, workshop.airship.pilotMount, CREW_URLS.pilot),
+    createPilot(workshop.mats, CREW_URLS.pilot),
   ]);
 
   scene.add(stoker.root, operator.root, kitten.root, engineer.root, sleeper.root);
+  workshop.airship.pilotMount.add(pilot.root);
   return { stoker, operator, kitten, engineer, sleeper, pilot };
 }
