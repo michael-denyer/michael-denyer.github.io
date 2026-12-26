@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=1ef2a3d30d12";
+import * as THREE from "../vendor/three-bundle.min.js?v=d4086a21dadd";
 import {
   barkEnvelope,
   blinkFactor,
@@ -6,14 +6,14 @@ import {
   earFlick,
   glance,
   morsePress,
-} from "./crew-animation.js?v=1ef2a3d30d12";
-import { createGait, smoothstep } from "./crew-gait.js?v=1ef2a3d30d12";
+} from "./crew-animation.js?v=d4086a21dadd";
+import { createGait, smoothstep } from "./crew-gait.js?v=d4086a21dadd";
 import {
   loadSkinnedAnimal,
   sampleCyclicKeyframes,
   solveTwoBoneIK,
   worldToLocalTarget,
-} from "./crew-rig.js?v=1ef2a3d30d12";
+} from "./crew-rig.js?v=d4086a21dadd";
 
 const { clamp, lerp } = THREE.MathUtils;
 
@@ -1453,12 +1453,12 @@ async function createPilot(mats, meshUrl) {
 
 // Resolve binary sculpted mesh URLs relative to js/crew3d.js (works from both / and /scripts/crew-preview.html!)
 const CREW_URLS = {
-  stoker: new URL("../assets/crew/stoker.bin?v=1ef2a3d30d12", import.meta.url).href,
-  operator: new URL("../assets/crew/operator.bin?v=1ef2a3d30d12", import.meta.url).href,
-  kitten: new URL("../assets/crew/kitten.bin?v=1ef2a3d30d12", import.meta.url).href,
-  engineer: new URL("../assets/crew/engineer.bin?v=1ef2a3d30d12", import.meta.url).href,
-  sleeper: new URL("../assets/crew/sleeper.bin?v=1ef2a3d30d12", import.meta.url).href,
-  pilot: new URL("../assets/crew/pilot.bin?v=1ef2a3d30d12", import.meta.url).href,
+  stoker: new URL("../assets/crew/stoker.bin?v=d4086a21dadd", import.meta.url).href,
+  operator: new URL("../assets/crew/operator.bin?v=d4086a21dadd", import.meta.url).href,
+  kitten: new URL("../assets/crew/kitten.bin?v=d4086a21dadd", import.meta.url).href,
+  engineer: new URL("../assets/crew/engineer.bin?v=d4086a21dadd", import.meta.url).href,
+  sleeper: new URL("../assets/crew/sleeper.bin?v=d4086a21dadd", import.meta.url).href,
+  pilot: new URL("../assets/crew/pilot.bin?v=d4086a21dadd", import.meta.url).href,
 };
 
 export async function buildCrew3D(scene, workshop) {
