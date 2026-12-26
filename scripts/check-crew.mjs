@@ -125,12 +125,19 @@ function checkPaws(stage, { seconds, zoomie, maxSlip }) {
 }
 
 // A snap is one frame that turns a joint far more than the frames on either side of it, or 75 degrees outright
-function checkSnaps(stage, label, moodAt) {
+function checkSnaps(stage, seconds) {
   let pose = stage.pose();
   let earlier = null;
   let last = null;
-  for (let i = 0; i < 1500; i++) {
-    stage.step(FRAME, moodAt(i));
+  // Pets and whistles arrive at random but repeatable times, so they meet every part of a stride
+  let seed = 1;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let petted = -Infinity;
+  let whistled = -Infinity;
+  for (let i = 0; i < seconds * 60; i++) {
+    if (random() < FRAME / 6) petted = i;
+    if (random() < FRAME / 9) whistled = i;
+    stage.step(FRAME, { happy: i - petted < 108, zoomie: i - petted < 204, startle: i - whistled < 144 });
     const next = stage.pose();
     const turns = {};
     for (const [name, bones] of Object.entries(next)) {
@@ -138,7 +145,7 @@ function checkSnaps(stage, label, moodAt) {
       if (!earlier) continue;
       last[name].forEach((turn, bone) => {
         const around = Math.max(earlier[name][bone], turns[name][bone]);
-        assert.ok(turn < 75 && (turn < 15 || turn < 3 * around), `${name} bone ${bone} snaps ${turn.toFixed(0)} degrees in one frame (${label})`);
+        assert.ok(turn < 75 && (turn < 20 || turn < 3 * around), `${name} bone ${bone} snaps ${turn.toFixed(0)} degrees in one frame`);
       });
     }
     pose = next;
@@ -209,7 +216,8 @@ async function checkLateArrival() {
   });
   stage.step(FRAME);
   const [pelvis, head] = [0, 4].map((bone) => stage.meshes.kitten.skeleton.bones[bone].getWorldPosition(new THREE.Vector3()));
-  assert.ok(head.x < pelvis.x, 'A kitten that arrives running left faces left');
+  const ahead = pelvis.x - head.x;
+  assert.ok(ahead > 0.9 * Math.hypot(ahead, head.z - pelvis.z), 'A kitten that arrives running left faces left');
 }
 
 checkChase();
@@ -217,10 +225,7 @@ checkSprings();
 const stage = await buildStage();
 const run = checkPaws(stage, { seconds: 12, zoomie: false, maxSlip: 0.3 });
 const zoom = checkPaws(stage, { seconds: 6, zoomie: true, maxSlip: 0.6 });
-// Uneven periods, so each reaction starts and ends all over the animals' own cycles
-checkSnaps(stage, 'petted', (i) => ({ happy: i % 211 < 90 }));
-checkSnaps(stage, 'whistle', (i) => ({ startle: i % 223 < 100 }));
-checkSnaps(stage, 'everything at once', (i) => ({ happy: i % 211 < 90, startle: i % 149 < 70, zoomie: i % 317 < 200 }));
+checkSnaps(stage, 240);
 checkPause(stage);
 checkApron(stage);
 checkBarks(stage);

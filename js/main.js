@@ -1,11 +1,11 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=ab1d1dd4d653";
-import * as sfx from "./audio.js?v=ab1d1dd4d653";
-import { fallback, fetchLive } from "./data.js?v=ab1d1dd4d653";
-import { advanceChase, damp } from "./crew-animation.js?v=ab1d1dd4d653";
-import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=ab1d1dd4d653";
-import { buildCrew3D } from "./crew3d.js?v=ab1d1dd4d653";
-import { createEffects3D } from "./effects3d.js?v=ab1d1dd4d653";
-import { createSplitFlap } from "./split-flap.js?v=ab1d1dd4d653";
+import * as THREE from "../vendor/three-bundle.min.js?v=5c5d4a6ac8b9";
+import * as sfx from "./audio.js?v=5c5d4a6ac8b9";
+import { fallback, fetchLive } from "./data.js?v=5c5d4a6ac8b9";
+import { advanceChase, damp } from "./crew-animation.js?v=5c5d4a6ac8b9";
+import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=5c5d4a6ac8b9";
+import { buildCrew3D } from "./crew3d.js?v=5c5d4a6ac8b9";
+import { createEffects3D } from "./effects3d.js?v=5c5d4a6ac8b9";
+import { createSplitFlap } from "./split-flap.js?v=5c5d4a6ac8b9";
 
 const canvas = document.getElementById("scene");
 const hudLayer = document.getElementById("hud-layer");
@@ -243,13 +243,13 @@ function trackPointer(e) {
 }
 
 canvas.addEventListener("pointermove", (e) => {
-  if (drag && !e.isPrimary) return;
+  if (drag && e.pointerId !== drag.id) return;
   trackPointer(e);
   // A mouse button released under a context menu never reaches the page
   if (drag && e.pointerType === "mouse" && e.buttons === 0) drag = null;
   if (drag) {
     const dx = e.clientX - drag.fromX;
-    drag.moved ||= Math.abs(dx) > 8;
+    drag.moved ||= Math.hypot(dx, e.clientY - drag.fromY) > 8;
     if (drag.moved) {
       roomSlider.value = (drag.fromValue - (dx * SLIDER_REACH) / panPixels).toFixed(1);
       tooltipEl.style.opacity = "0";
@@ -364,7 +364,7 @@ canvas.addEventListener("pointerdown", (e) => {
   trackPointer(e);
   if (panRange > 0) {
     if (!e.isPrimary || e.button !== 0) return;
-    drag = { fromX: e.clientX, fromValue: Number(roomSlider.value), moved: false };
+    drag = { id: e.pointerId, fromX: e.clientX, fromY: e.clientY, fromValue: Number(roomSlider.value), moved: false };
     canvas.setPointerCapture(e.pointerId);
   } else {
     trigger(findInteractive(e.clientX, e.clientY));
@@ -372,14 +372,14 @@ canvas.addEventListener("pointerdown", (e) => {
   requestFrame();
 });
 canvas.addEventListener("pointerup", (e) => {
-  if (!drag || !e.isPrimary) return;
+  if (e.pointerId !== drag?.id) return;
   const tapped = !drag.moved;
   drag = null;
   if (tapped) trigger(findInteractive(e.clientX, e.clientY));
   requestFrame();
 });
-canvas.addEventListener("pointercancel", () => {
-  drag = null;
+canvas.addEventListener("pointercancel", (e) => {
+  if (e.pointerId === drag?.id) drag = null;
 });
 
 // ---- Responsive Camera Framing & Room Slider ----
@@ -415,6 +415,10 @@ function resize() {
   requestFrame();
 }
 window.addEventListener("resize", resize);
+// On a page zoomed in by pinching, a swipe has to move the view rather than the room
+window.visualViewport?.addEventListener("resize", () => {
+  document.body.classList.toggle("room-zoomed", window.visualViewport.scale > 1.01);
+});
 roomSlider.addEventListener("input", requestFrame);
 resize();
 
@@ -512,9 +516,12 @@ function frame(realTime) {
   const pans = panRange > 0;
   const panX = (Number(roomSlider.value) / SLIDER_REACH - 1) * panRange;
   const idleSway = Math.sin(tSec * 0.24) * 0.28;
-  if (!motionPaused) {
-    camPar.x = damp(camPar.x, pans ? 0 : pointer.nx * 0.85 + idleSway, 3.2, dtSec);
-    camPar.y = damp(camPar.y, pans ? 0 : -pointer.ny * 0.38, 3.2, dtSec);
+  if (pans) {
+    camPar.x = 0;
+    camPar.y = 0;
+  } else if (!motionPaused) {
+    camPar.x = damp(camPar.x, pointer.nx * 0.85 + idleSway, 3.2, dtSec);
+    camPar.y = damp(camPar.y, -pointer.ny * 0.38, 3.2, dtSec);
   }
   camera.position.set(panX + camPar.x, 4.18 + camPar.y, baseCamZ);
   camera.lookAt(panX * 0.92 + camPar.x * 0.22, 3.82 + camPar.y * 0.18, -0.35);

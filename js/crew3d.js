@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=ab1d1dd4d653";
+import * as THREE from "../vendor/three-bundle.min.js?v=5c5d4a6ac8b9";
 import {
   barkEnvelope,
   blinkFactor,
@@ -6,14 +6,14 @@ import {
   earFlick,
   glance,
   morsePress,
-} from "./crew-animation.js?v=ab1d1dd4d653";
-import { createGait, smoothstep } from "./crew-gait.js?v=ab1d1dd4d653";
+} from "./crew-animation.js?v=5c5d4a6ac8b9";
+import { createGait, smoothstep } from "./crew-gait.js?v=5c5d4a6ac8b9";
 import {
   loadSkinnedAnimal,
   sampleCyclicKeyframes,
   solveTwoBoneIK,
   worldToLocalTarget,
-} from "./crew-rig.js?v=ab1d1dd4d653";
+} from "./crew-rig.js?v=5c5d4a6ac8b9";
 
 const { clamp, lerp } = THREE.MathUtils;
 
@@ -856,6 +856,8 @@ async function createKitten(mats, meshUrl) {
   const X_AXIS = new THREE.Vector3(1, 0, 0);
   const Y_AXIS = new THREE.Vector3(0, 1, 0);
   const ankle = new THREE.Vector3();
+  const limb = new THREE.Vector3();
+  const sole = new THREE.Vector3();
   const swatAt = new THREE.Vector3();
   const pole = new THREE.Vector3();
   const pawTurn = new THREE.Quaternion();
@@ -873,30 +875,43 @@ async function createKitten(mats, meshUrl) {
     return foot.planted ? 0.5 * smoothstep(0.6, 1, u) : 0.5 * (1 - u) + 0.95 * Math.sin(Math.PI * u);
   }
 
+  // Turns a paw position into the ankle's offset from the top of its leg
+  function toLimb(leg, point) {
+    point.sub(sole.copy(leg.sole).applyQuaternion(pawTurn)).applyMatrix4(root.matrixWorld);
+    return worldToLocalTarget(leg.upper.parent, point, point).sub(leg.upper.position);
+  }
+
+  // Swings a limb from one offset to another round its joint: a straight path would cut through
+  // the shoulder, where the limb has no direction and flips over
+  function swingLimb(limb, to, t) {
+    const angle = lerp(Math.atan2(limb.z, -limb.y), Math.atan2(to.z, -to.y), t);
+    const tuck = 0.7 * t * (1 - t) ** 2; // keeps the paw off the floor on its way under the body
+    const length = lerp(Math.hypot(limb.y, limb.z), Math.hypot(to.y, to.z), t) - tuck;
+    limb.set(lerp(limb.x, to.x, t), -Math.cos(angle) * length, Math.sin(angle) * length);
+  }
+
   function poseLeg(leg, foot, bodyX, hop, reach, tSec) {
     const lift = leg.hind ? 0 : reach;
     const pitch = lerp(pawPitch(leg, foot), -0.7, lift);
     pawTurn.setFromAxisAngle(Y_AXIS, yaw.value).multiply(pitchTurn.setFromAxisAngle(X_AXIS, pitch));
     // Floor contact, raised so a rolled paw stands on its toe rather than through the floor
-    ankle.set(foot.x - bodyX, foot.y + hop + Math.max(0, Math.sin(pitch)) * 0.03, foot.z);
+    limb.set(foot.x - bodyX, foot.y + hop + Math.max(0, Math.sin(pitch)) * 0.03, foot.z);
+    toLimb(leg, limb);
+    // A paw drawn up level with its hip leaves the leg no direction, so ease it to a stop below
+    const length = leg.upperRest.length() + leg.lowerRest.length();
+    const least = length * 0.2;
+    if (-limb.y < least * 2) limb.y = -least - Math.max(0, -limb.y) ** 2 / (least * 4);
     if (lift > 0) {
       const beat = Math.sin(tSec * 19 + leg.side * 1.4);
-      ankle.lerp(swatAt.set(leg.side * 0.075, 0.58 + beat * 0.08, 0.42 + beat * 0.05).applyAxisAngle(Y_AXIS, yaw.value), lift);
-      // Bulge the path forward so the paw goes round the shoulder, not through it
-      ankle.add(swatAt.set(0, 0, Math.sin(lift * Math.PI) * 0.14).applyAxisAngle(Y_AXIS, yaw.value));
+      swatAt.set(leg.side * 0.075, 0.58 + beat * 0.08, 0.42 + beat * 0.05).applyAxisAngle(Y_AXIS, yaw.value);
+      swingLimb(limb, toLimb(leg, swatAt), lift);
     }
-    ankle.sub(swatAt.copy(leg.sole).applyQuaternion(pawTurn)).applyMatrix4(root.matrixWorld);
-    worldToLocalTarget(leg.upper.parent, ankle, ankle);
-    // Elbows fold back and knees fold forward, always square to the limb whichever way it points
-    pole.subVectors(ankle, leg.upper.position);
     // Ease into full stretch, where the last few millimetres would snap the knee straight
-    const length = leg.upperRest.length() + leg.lowerRest.length();
-    const over = pole.length() / length - 0.88;
-    if (over > 0) {
-      pole.setLength(length * (0.88 + 0.09 * (1 - Math.exp(-over / 0.09))));
-      ankle.addVectors(leg.upper.position, pole);
-    }
-    pole.set(leg.side * 0.03, leg.hind ? pole.z : -pole.z, leg.hind ? -pole.y : pole.y);
+    const over = limb.length() / length - 0.88;
+    if (over > 0) limb.setLength(length * (0.88 + 0.09 * (1 - Math.exp(-over / 0.09))));
+    ankle.addVectors(leg.upper.position, limb);
+    // Elbows fold back and knees fold forward, always square to the limb whichever way it points
+    pole.set(leg.side * 0.03, leg.hind ? limb.z : -limb.z, leg.hind ? -limb.y : limb.y);
     solveTwoBoneIK(leg.upper, leg.lower, leg.upperRest, leg.lowerRest, ankle, pole);
     pawTurn.premultiply(root.getWorldQuaternion(parentTurn));
     leg.upper.parent.getWorldQuaternion(parentTurn).multiply(leg.upper.quaternion).multiply(leg.lower.quaternion);
@@ -1458,12 +1473,12 @@ async function createPilot(mats, meshUrl) {
 
 // Resolve binary sculpted mesh URLs relative to js/crew3d.js (works from both / and /scripts/crew-preview.html!)
 const CREW_URLS = {
-  stoker: new URL("../assets/crew/stoker.bin?v=ab1d1dd4d653", import.meta.url).href,
-  operator: new URL("../assets/crew/operator.bin?v=ab1d1dd4d653", import.meta.url).href,
-  kitten: new URL("../assets/crew/kitten.bin?v=ab1d1dd4d653", import.meta.url).href,
-  engineer: new URL("../assets/crew/engineer.bin?v=ab1d1dd4d653", import.meta.url).href,
-  sleeper: new URL("../assets/crew/sleeper.bin?v=ab1d1dd4d653", import.meta.url).href,
-  pilot: new URL("../assets/crew/pilot.bin?v=ab1d1dd4d653", import.meta.url).href,
+  stoker: new URL("../assets/crew/stoker.bin?v=5c5d4a6ac8b9", import.meta.url).href,
+  operator: new URL("../assets/crew/operator.bin?v=5c5d4a6ac8b9", import.meta.url).href,
+  kitten: new URL("../assets/crew/kitten.bin?v=5c5d4a6ac8b9", import.meta.url).href,
+  engineer: new URL("../assets/crew/engineer.bin?v=5c5d4a6ac8b9", import.meta.url).href,
+  sleeper: new URL("../assets/crew/sleeper.bin?v=5c5d4a6ac8b9", import.meta.url).href,
+  pilot: new URL("../assets/crew/pilot.bin?v=5c5d4a6ac8b9", import.meta.url).href,
 };
 
 export async function buildCrew3D(scene, workshop) {

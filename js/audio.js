@@ -249,7 +249,7 @@ export function clank() {
 }
 
 // Fetching bytes does not enable audio. Decode and play only after a click.
-const dogBytes = fetch(new URL("../assets/audio/dog-bark.wav?v=ab1d1dd4d653", import.meta.url))
+const dogBytes = fetch(new URL("../assets/audio/dog-bark.wav?v=5c5d4a6ac8b9", import.meta.url))
   .then((response) => (response.ok ? response.arrayBuffer() : null))
   .catch(() => null);
 let dogBuffer = null;
