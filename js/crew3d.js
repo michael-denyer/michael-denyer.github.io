@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=408023c18ce7";
+import * as THREE from "../vendor/three-bundle.min.js?v=f02d0bcff05a";
 import {
   barkEnvelope,
   blinkFactor,
@@ -6,14 +6,14 @@ import {
   earFlick,
   glance,
   morsePress,
-} from "./crew-animation.js?v=408023c18ce7";
-import { createGait, smoothstep } from "./crew-gait.js?v=408023c18ce7";
+} from "./crew-animation.js?v=f02d0bcff05a";
+import { createGait, smoothstep } from "./crew-gait.js?v=f02d0bcff05a";
 import {
   loadSkinnedAnimal,
   sampleCyclicKeyframes,
   solveTwoBoneIK,
   worldToLocalTarget,
-} from "./crew-rig.js?v=408023c18ce7";
+} from "./crew-rig.js?v=f02d0bcff05a";
 
 const { clamp, lerp } = THREE.MathUtils;
 
@@ -1446,12 +1446,12 @@ async function createPilot(mats, pilotMount, meshUrl) {
 
 // Resolve binary sculpted mesh URLs relative to js/crew3d.js (works from both / and /scripts/crew-preview.html!)
 const CREW_URLS = {
-  stoker: new URL("../assets/crew/stoker.bin?v=408023c18ce7", import.meta.url).href,
-  operator: new URL("../assets/crew/operator.bin?v=408023c18ce7", import.meta.url).href,
-  kitten: new URL("../assets/crew/kitten.bin?v=408023c18ce7", import.meta.url).href,
-  engineer: new URL("../assets/crew/engineer.bin?v=408023c18ce7", import.meta.url).href,
-  sleeper: new URL("../assets/crew/sleeper.bin?v=408023c18ce7", import.meta.url).href,
-  pilot: new URL("../assets/crew/pilot.bin?v=408023c18ce7", import.meta.url).href,
+  stoker: new URL("../assets/crew/stoker.bin?v=f02d0bcff05a", import.meta.url).href,
+  operator: new URL("../assets/crew/operator.bin?v=f02d0bcff05a", import.meta.url).href,
+  kitten: new URL("../assets/crew/kitten.bin?v=f02d0bcff05a", import.meta.url).href,
+  engineer: new URL("../assets/crew/engineer.bin?v=f02d0bcff05a", import.meta.url).href,
+  sleeper: new URL("../assets/crew/sleeper.bin?v=f02d0bcff05a", import.meta.url).href,
+  pilot: new URL("../assets/crew/pilot.bin?v=f02d0bcff05a", import.meta.url).href,
 };
 
 export async function buildCrew3D(scene, workshop) {

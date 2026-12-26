@@ -1,11 +1,11 @@
-import * as THREE from "../vendor/three-bundle.min.js?v=408023c18ce7";
-import * as sfx from "./audio.js?v=408023c18ce7";
-import { fallback, fetchLive } from "./data.js?v=408023c18ce7";
-import { advanceChase, damp } from "./crew-animation.js?v=408023c18ce7";
-import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=408023c18ce7";
-import { buildCrew3D } from "./crew3d.js?v=408023c18ce7";
-import { createEffects3D } from "./effects3d.js?v=408023c18ce7";
-import { createSplitFlap } from "./split-flap.js?v=408023c18ce7";
+import * as THREE from "../vendor/three-bundle.min.js?v=f02d0bcff05a";
+import * as sfx from "./audio.js?v=f02d0bcff05a";
+import { fallback, fetchLive } from "./data.js?v=f02d0bcff05a";
+import { advanceChase, damp } from "./crew-animation.js?v=f02d0bcff05a";
+import { buildWorkshop, createWorkshopEnvMap, updateWorkshop } from "./workshop.js?v=f02d0bcff05a";
+import { buildCrew3D } from "./crew3d.js?v=f02d0bcff05a";
+import { createEffects3D } from "./effects3d.js?v=f02d0bcff05a";
+import { createSplitFlap } from "./split-flap.js?v=f02d0bcff05a";
 
 const canvas = document.getElementById("scene");
 const hudLayer = document.getElementById("hud-layer");
@@ -237,6 +237,13 @@ function trackPointer(e) {
 
 canvas.addEventListener("pointermove", (e) => {
   trackPointer(e);
+  if (drag) {
+    const dx = e.clientX - drag.fromX;
+    drag.moved ||= Math.abs(dx) > 8;
+    if (drag.moved) roomSlider.value = drag.fromValue - (dx * SLIDER_REACH) / panPixels;
+    requestFrame();
+    return;
+  }
   hoveredInfo = findInteractive(e.clientX, e.clientY);
   canvas.style.cursor = hoveredInfo ? "pointer" : "default";
   if (hoveredInfo && window.innerWidth > 720) {
@@ -336,34 +343,54 @@ function trigger(info) {
   }
 }
 
+// Where the room pans, a press may be the start of a drag, so its tap waits for the release
+let drag = null;
 canvas.addEventListener("pointerdown", (e) => {
   trackPointer(e);
-  const info = findInteractive(e.clientX, e.clientY);
-  if (info) {
-    trigger(info);
+  if (panRange > 0) {
+    if (!e.isPrimary) return;
+    drag = { fromX: e.clientX, fromValue: Number(roomSlider.value), moved: false };
+    canvas.setPointerCapture(e.pointerId);
+  } else {
+    trigger(findInteractive(e.clientX, e.clientY));
   }
   requestFrame();
 });
+canvas.addEventListener("pointerup", (e) => {
+  if (!drag || !e.isPrimary) return;
+  if (!drag.moved) trigger(findInteractive(e.clientX, e.clientY));
+  drag = null;
+  requestFrame();
+});
+canvas.addEventListener("pointercancel", () => {
+  drag = null;
+});
 
-// ---- Responsive Camera Framing & Mobile Room Slider ----
+// ---- Responsive Camera Framing & Room Slider ----
+const SLIDER_REACH = 50; // slider steps from the middle of the room to either end
 let baseCamZ = 17.6;
+let panRange = 0; // world units the camera may travel either side of centre
+let panPixels = 1; // the same distance on screen
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const aspect = w / Math.max(1, h);
   camera.aspect = aspect;
 
-  if (w <= 720) {
+  // Stand back until the whole room fits; on a portrait screen, come in close and pan along it
+  camera.fov = 37;
+  const wholeRoomZ = 10.15 / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect);
+  if (wholeRoomZ <= 25.5) {
+    baseCamZ = Math.max(16.6, wholeRoomZ);
+    panRange = 0;
+  } else {
     baseCamZ = 16.4;
     camera.fov = 44;
-  } else {
-    camera.fov = 37;
-    // Keep full 18.8-unit wide panorama cleanly framed across 16:9, 16:10, and 4:3 screens
-    const targetHalfW = 10.15;
-    const halfRad = THREE.MathUtils.degToRad(camera.fov * 0.5);
-    const neededZ = targetHalfW / (Math.tan(halfRad) * aspect);
-    baseCamZ = Math.max(16.6, Math.min(25.5, neededZ));
+    const viewHalfW = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect * baseCamZ;
+    panRange = 9.9 - viewHalfW;
+    panPixels = (panRange / viewHalfW) * (w / 2);
   }
+  document.body.classList.toggle("room-pans", panRange > 0);
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setSize(w, h, false);
@@ -437,16 +464,16 @@ function frame(realTime) {
     tickerTrack.style.transform = `translate3d(${-tickerOffset}px, 0, 0)`;
   }
 
-  // Smooth cinematic camera parallax + mobile room panning
-  const mobile = window.innerWidth <= 720;
-  const mobilePanX = mobile ? ((Number(roomSlider.value) - 50) / 50) * 6.4 : 0;
+  // Smooth cinematic camera parallax, or panning where the room is wider than the screen
+  const pans = panRange > 0;
+  const panX = (Number(roomSlider.value) / SLIDER_REACH - 1) * panRange;
   const idleSway = Math.sin(tSec * 0.24) * 0.28;
   if (!motionPaused) {
-    camPar.x = damp(camPar.x, mobile ? 0 : pointer.nx * 0.85 + idleSway, 3.2, dtSec);
-    camPar.y = damp(camPar.y, mobile ? 0 : -pointer.ny * 0.38, 3.2, dtSec);
+    camPar.x = damp(camPar.x, pans ? 0 : pointer.nx * 0.85 + idleSway, 3.2, dtSec);
+    camPar.y = damp(camPar.y, pans ? 0 : -pointer.ny * 0.38, 3.2, dtSec);
   }
-  camera.position.set(mobilePanX + camPar.x, 4.18 + camPar.y, baseCamZ);
-  camera.lookAt(mobilePanX * 0.92 + camPar.x * 0.22, 3.82 + camPar.y * 0.18, -0.35);
+  camera.position.set(panX + camPar.x, 4.18 + camPar.y, baseCamZ);
+  camera.lookAt(panX * 0.92 + camPar.x * 0.22, 3.82 + camPar.y * 0.18, -0.35);
 
   // Compute 3D fluttering path for the Clockwork Aether Moth:
   // Hovers teasingly ahead of the kitten, and arcs cleanly OVER the kitten's head on turnarounds (never clips!)

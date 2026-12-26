@@ -21,7 +21,8 @@ powered by live GitHub commits.
   boiler sleeper, and aviator airship pilot dog) with hierarchical multi-joint kinematics,
   blinking eyelids, swiveling ears, flowing tails, cursor tracking, 3D acoustic ripple
   rings, cathedral-reverb Web Audio synthesis, and a recorded dog bark.
-- Smooth camera parallax on desktop and a workshop pan slider on phones.
+- Smooth camera parallax on wide screens; on portrait phones and tablets, drag the room or use
+  the slider to pan along it.
 - The ◐ control transitions between Midnight Bioluminescence and Twilight Sapphire
   Atelier lighting. The pause icon freezes animation (and starts paused when
   `prefers-reduced-motion` is enabled).
